@@ -1,2 +1,2 @@
-// Package pipelines will parse YAML, manage run state machines, and enqueue jobs.
+// Package pipelines parses YAML subsets, queues manual runs, and stores logs/artifacts.
 package pipelines

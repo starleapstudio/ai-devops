@@ -1,6 +1,7 @@
 package githttp
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"io"
@@ -18,11 +19,17 @@ import (
 	"github.com/starleapstudio/ai-devops/internal/repos"
 )
 
+// AgentTokenChecker validates Agent tokens for read-only clone during jobs.
+type AgentTokenChecker interface {
+	ValidAgentToken(ctx context.Context, plaintext string) bool
+}
+
 // Handler serves Git Smart HTTP at /git/{projectKey}/{repo}.git/*
 type Handler struct {
 	Auth     *auth.Store
 	Projects *projects.Store
 	Repos     *repos.Store
+	Agents   AgentTokenChecker
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +75,10 @@ func (h *Handler) authenticate(r *http.Request, projectKey string, needWrite boo
 	}
 	u, pat, err := h.Auth.FindUserByPAT(r.Context(), auth.HashPAT(pass))
 	if err != nil {
+		// Agent token: read-only clone for pipeline jobs.
+		if !needWrite && h.Agents != nil && h.Agents.ValidAgentToken(r.Context(), pass) {
+			return auth.User{Username: "agent"}, auth.PAT{}, projects.RoleReader, nil
+		}
 		return auth.User{}, auth.PAT{}, "", auth.ErrUnauthorized
 	}
 	if needWrite {

@@ -90,6 +90,13 @@ export SESSION_SECRET=dev-only-change-me
 - `GET .../work-items/{id}/links` · `POST .../parse-refs`
 - `#编号` 保存时写入 `work_item` 关联；**不**自动改状态
 
+**pipeline-manual**
+
+- YAML 子集解析、管道定义 CRUD、**手动**触发 run
+- Agent：`register` / 长轮询 `poll` / 日志 / 步骤完成 / 产物上传；Git clone 可用 Agent token（只读）
+- Web：管道列表/定义/运行日志与产物；项目设置 → Agent 池（注册令牌 + 安装引导）
+- 安装：[`docs/agent-install.md`](docs/agent-install.md)（Compose 默认**不含** agent）
+
 会话：HttpOnly Cookie（JWT，`aidevops_session`）。PAT：`Authorization: Bearer aidp_…` 或 Git Basic 密码。
 
 ### 前端
@@ -105,7 +112,7 @@ npm run dev       # http://localhost:3000 — 登录/注册/项目/成员/PAT �
 
 ## 迁移
 
-SQL 文件位于 `schemas/sql/0001_*.sql` … `0006_*.sql`。API 进程启动时按字典序应用，并用 `schema_migrations` 表记录版本。
+SQL 文件位于 `schemas/sql/0001_*.sql` … `0008_*.sql`。API 进程启动时按字典序应用，并用 `schema_migrations` 表记录版本。
 
 也可在 MariaDB 客户端中手动执行各文件（需按编号顺序）。
 
