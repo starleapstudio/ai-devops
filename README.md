@@ -1,0 +1,95 @@
+# AI DevOps
+
+自托管、中文优先的研发协作平台（Boards · Repos · Pipelines），面向小团队（≤100 用户 · ≤10 项目 · 每项目 ≤100 仓库）。
+
+本仓库为 **Phase 0 脚手架**：monorepo 目录、Docker Compose、MariaDB 迁移与前后端可编译空壳。业务能力（Auth / Git / Boards / 管道）将按实现规划分阶段接入。
+
+设计与规划见 Project 文档（非本仓）：`mvp-design.md` · `mvp-implementation.md` · `mvp-ux.md`。
+
+## 仓库结构
+
+```text
+cmd/api              HTTP API 入口
+cmd/agent            自托管 Agent 二进制
+internal/            Go 业务包占位（auth、boards、git、pipelines…）
+web/                 Next.js App Router + Ant Design（中文）
+schemas/sql/         MariaDB 编号迁移
+deploy/compose/      Caddy + web + api + MariaDB
+deploy/agent/        Agent systemd 示例
+docs/                安装与运维说明
+```
+
+## 快速启动（Compose）
+
+前置：Docker / Docker Compose。
+
+```bash
+cd deploy/compose
+cp .env.example .env
+docker compose up -d --build
+```
+
+默认服务：
+
+| 服务 | 说明 |
+|------|------|
+| `caddy` | 入口 `:80`，路由 `/` → web，`/api` `/agent` `/git` → api |
+| `web` | Next.js |
+| `api` | Go API（启动时尝试执行 `schemas/sql` 迁移） |
+| `db` | MariaDB 10.11（卷 `maria_data`） |
+
+数据卷：`git_data` · `artifact_data` · `maria_data`。
+
+健康检查：`http://localhost/healthz` 或 `http://localhost/api/v1/ping`。
+
+### Agent 不在默认 Compose
+
+生产/日常请安装二进制（见 [docs/agent-install.md](docs/agent-install.md)）。
+
+可选本地体验：
+
+```bash
+docker compose --profile demo up -d
+```
+
+## 本地开发
+
+### 后端（Go 1.22+）
+
+```bash
+go mod tidy
+make api          # → bin/api
+make agent        # → bin/agent
+
+# 需要本机 MariaDB，或先起 compose 的 db
+export DB_DSN='ai:ai@tcp(127.0.0.1:3306)/ai_devops?parseTime=true&loc=Local&multiStatements=true'
+export MIGRATIONS_DIR=schemas/sql
+./bin/api
+```
+
+### 前端
+
+```bash
+cd web
+npm install
+npm run dev       # http://localhost:3000
+```
+
+生产构建：`npm run build`（`output: "standalone"`，供 Compose 镜像使用）。
+
+## 迁移
+
+SQL 文件位于 `schemas/sql/0001_*.sql` … `0006_*.sql`。API 进程启动时按字典序应用，并用 `schema_migrations` 表记录版本。
+
+也可在 MariaDB 客户端中手动执行各文件（需按编号顺序）。
+
+## 冻结决策（摘要）
+
+1. PR 合并：**rebase + fast-forward**
+2. Agent：**文档安装二进制**；Compose 默认不含 agent
+3. 工作项：**手动改状态**；`#编号` 仅关联跳转
+4. 前端：**Ant Design** + 中文
+
+## 许可证
+
+见 [LICENSE](LICENSE)。
