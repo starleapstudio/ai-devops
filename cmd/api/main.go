@@ -6,14 +6,17 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/starleapstudio/ai-devops/internal/auth"
 	"github.com/starleapstudio/ai-devops/internal/config"
 	"github.com/starleapstudio/ai-devops/internal/db"
+	"github.com/starleapstudio/ai-devops/internal/projects"
 )
 
 func main() {
@@ -22,9 +25,29 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if err := db.Migrate(ctx, cfg); err != nil {
-		log.Printf("migrate: %v (continuing; DB may be unavailable during scaffold)", err)
+	for _, dir := range []string{cfg.GitDataDir, cfg.ArtifactDataDir} {
+		_ = os.MkdirAll(dir, 0o755)
 	}
+
+	if err := db.Migrate(ctx, cfg); err != nil {
+		log.Fatalf("migrate: %v", err)
+	}
+
+	sqlDB, err := db.Open(cfg)
+	if err != nil {
+		log.Fatalf("db open: %v", err)
+	}
+	defer sqlDB.Close()
+	if err := sqlDB.PingContext(ctx); err != nil {
+		log.Fatalf("db ping: %v", err)
+	}
+
+	secureCookie := strings.HasPrefix(strings.ToLower(cfg.AppBaseURL), "https://")
+	authStore := auth.NewStore(sqlDB)
+	sessions := auth.NewSessionManager(cfg.SessionSecret, secureCookie)
+	authMW := &auth.Middleware{Store: authStore, Session: sessions}
+	authH := &auth.Handlers{Store: authStore, Session: sessions}
+	projectH := &projects.Handlers{Store: projects.NewStore(sqlDB)}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -41,8 +64,10 @@ func main() {
 	r.Route("/api/v1", func(api chi.Router) {
 		api.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"message":"ai-devops api skeleton"}`))
+			_, _ = w.Write([]byte(`{"message":"ai-devops api"}`))
 		})
+		authH.Routes(api, authMW)
+		projectH.Routes(api, authMW)
 	})
 
 	r.Route("/agent/v1", func(agent chi.Router) {
@@ -66,17 +91,4 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
-}
-
-func init() {
-	// Ensure data dirs exist when running outside Compose.
-	for _, dir := range []string{
-		os.Getenv("GIT_DATA_DIR"),
-		os.Getenv("ARTIFACT_DATA_DIR"),
-	} {
-		if dir == "" {
-			continue
-		}
-		_ = os.MkdirAll(dir, 0o755)
-	}
 }
