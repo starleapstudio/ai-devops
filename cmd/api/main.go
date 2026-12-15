@@ -13,11 +13,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/starleapstudio/ai-devops/internal/agentcoord"
 	"github.com/starleapstudio/ai-devops/internal/auth"
 	"github.com/starleapstudio/ai-devops/internal/boards"
 	"github.com/starleapstudio/ai-devops/internal/config"
 	"github.com/starleapstudio/ai-devops/internal/db"
 	"github.com/starleapstudio/ai-devops/internal/githttp"
+	"github.com/starleapstudio/ai-devops/internal/pipelines"
 	"github.com/starleapstudio/ai-devops/internal/projects"
 	"github.com/starleapstudio/ai-devops/internal/repos"
 )
@@ -55,7 +57,20 @@ func main() {
 	repoStore := repos.NewStore(sqlDB, cfg.GitDataDir, cfg.AppBaseURL)
 	repoH := &repos.Handlers{Repos: repoStore, Projects: projectStore}
 	boardsH := &boards.Handlers{Store: boards.NewStore(sqlDB), Projects: projectStore}
-	gitH := &githttp.Handler{Auth: authStore, Projects: projectStore, Repos: repoStore}
+	pipeStore := pipelines.NewStore(sqlDB, cfg.ArtifactDataDir, cfg.GitDataDir)
+	pipeH := &pipelines.Handlers{Store: pipeStore, Projects: projectStore}
+	agentStore := agentcoord.NewStore(sqlDB)
+	agentH := &agentcoord.Handlers{
+		Store:      agentStore,
+		Pipelines:  pipeStore,
+		Projects:   projectStore,
+		AppBaseURL: cfg.AppBaseURL,
+		PollWait:   25 * time.Second,
+	}
+	if _, err := agentStore.EnsureDefaultPool(ctx); err != nil {
+		log.Printf("ensure default agent pool: %v", err)
+	}
+	gitH := &githttp.Handler{Auth: authStore, Projects: projectStore, Repos: repoStore, Agents: agentH}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -79,12 +94,15 @@ func main() {
 			projectH.Routes(v1, authMW)
 			repoH.Routes(v1, authMW)
 			boardsH.Routes(v1, authMW)
+			pipeH.Routes(v1, authMW)
+			agentH.UIRoutes(v1, authMW)
 		})
 		api.Route("/agent/v1", func(agent chi.Router) {
 			agent.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"message":"agent protocol skeleton"}`))
+				_, _ = w.Write([]byte(`{"message":"agent protocol"}`))
 			})
+			agentH.AgentRoutes(agent)
 		})
 	})
 

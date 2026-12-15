@@ -10,5 +10,8 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/agent /usr/local/bin/agent
-# demo profile：仅打印占位说明；真实任务协议后续实现
-ENTRYPOINT ["agent", "version"]
+# demo profile：需挂载已 register 的配置，或进入容器手动 register。
+# 默认仅打印版本；生产请用宿主机二进制（见 docs/agent-install.md）。
+ENV AGENT_CONFIG=/data/agent/config.json
+ENTRYPOINT ["agent"]
+CMD ["version"]
