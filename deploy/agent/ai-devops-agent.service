@@ -1,0 +1,16 @@
+[Unit]
+Description=AI DevOps self-hosted agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aidevops
+WorkingDirectory=/var/lib/ai-devops-agent
+ExecStart=/usr/local/bin/ai-devops-agent run
+Restart=on-failure
+RestartSec=5
+Environment=API_URL=https://your-host
+
+[Install]
+WantedBy=multi-user.target
