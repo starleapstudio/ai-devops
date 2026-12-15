@@ -1,4 +1,4 @@
-.PHONY: tidy build api agent web-install web-build web-dev compose-up compose-down migrate-check
+.PHONY: tidy build api agent test cover cover-report web-install web-build web-dev compose-up compose-down migrate-check
 
 tidy:
 	go mod tidy
@@ -10,6 +10,19 @@ api:
 
 agent:
 	go build -o bin/agent ./cmd/agent
+
+# Unit tests (hexagonal core + adapters with UT)
+test:
+	go test ./internal/domain/... ./internal/application/... ./internal/adapters/... ./internal/interfaces/...
+
+# Coverage gate: each core package ≥80%
+cover:
+	bash scripts/check-coverage.sh
+
+cover-report:
+	go test ./internal/domain/... ./internal/application/... ./internal/adapters/outbound/crypto/... ./internal/adapters/inbound/httpx/... \
+		-coverprofile=coverage.out -covermode=atomic
+	go tool cover -func=coverage.out | tail -20
 
 web-install:
 	cd web && npm install

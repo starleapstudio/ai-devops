@@ -9,12 +9,14 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/starleapstudio/ai-devops/internal/application"
 	"github.com/starleapstudio/ai-devops/internal/httpx"
 )
 
 type Handlers struct {
 	Store   *Store
 	Session *SessionManager
+	Auth    *application.AuthService // hexagonal application port; preferred when set
 }
 
 type registerReq struct {
@@ -44,6 +46,30 @@ func (h *Handlers) Register(w http.ResponseWriter, r *http.Request) {
 	var req registerReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		return
+	}
+	if h.Auth != nil {
+		u, err := h.Auth.Register(r.Context(), req.Username, req.Email, req.DisplayName, req.Password)
+		if err != nil {
+			if errors.Is(err, ErrInvalidInput) {
+				httpx.Error(w, http.StatusBadRequest, "用户名、邮箱必填，密码至少 8 位")
+				return
+			}
+			if errors.Is(err, ErrConflict) {
+				httpx.Error(w, http.StatusConflict, "用户名或邮箱已存在")
+				return
+			}
+			httpx.Error(w, http.StatusInternalServerError, "注册失败")
+			return
+		}
+		if err := h.Session.Issue(w, u.ID); err != nil {
+			httpx.Error(w, http.StatusInternalServerError, "会话创建失败")
+			return
+		}
+		httpx.JSON(w, http.StatusCreated, User{
+			ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,
+			CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
+		})
 		return
 	}
 	req.Username = strings.TrimSpace(req.Username)
@@ -77,6 +103,22 @@ func (h *Handlers) Login(w http.ResponseWriter, r *http.Request) {
 	var req loginReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
 		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		return
+	}
+	if h.Auth != nil {
+		u, err := h.Auth.Login(r.Context(), req.Username, req.Password)
+		if err != nil {
+			httpx.Error(w, http.StatusUnauthorized, "用户名或密码错误")
+			return
+		}
+		if err := h.Session.Issue(w, u.ID); err != nil {
+			httpx.Error(w, http.StatusInternalServerError, "会话创建失败")
+			return
+		}
+		httpx.JSON(w, http.StatusOK, User{
+			ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,
+			CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
+		})
 		return
 	}
 	u, err := h.Store.GetUserByLogin(r.Context(), req.Username)
