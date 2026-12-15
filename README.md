@@ -83,6 +83,13 @@ export SESSION_SECRET=dev-only-change-me
 - `GET .../tree|blob|commits|branches`
 - Git Smart HTTP：`/git/{projectKey}/{repo}.git`（Basic：用户名任意 + PAT；需 `repo:read`/`repo:write` ∩ 项目角色）
 
+**boards-crud**
+
+- `GET|POST /api/v1/projects/{key}/work-items` · `GET|PATCH .../work-items/{id}`
+- `GET|POST .../iterations` · `GET|POST .../versions`
+- `GET .../work-items/{id}/links` · `POST .../parse-refs`
+- `#编号` 保存时写入 `work_item` 关联；**不**自动改状态
+
 会话：HttpOnly Cookie（JWT，`aidevops_session`）。PAT：`Authorization: Bearer aidp_…` 或 Git Basic 密码。
 
 ### 前端
