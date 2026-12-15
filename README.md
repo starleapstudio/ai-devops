@@ -56,8 +56,12 @@ docker compose --profile demo up -d
 
 ### 后端（Go 1.22+）
 
+架构约定见 [`docs/architecture.md`](docs/architecture.md)（六边形：domain / interfaces / application / adapters）。
+
 ```bash
 go mod tidy
+make test         # UT
+make cover        # 核心包覆盖率门槛 ≥80%
 make api          # → bin/api
 make agent        # → bin/agent
 

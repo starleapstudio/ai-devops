@@ -5,17 +5,19 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+
+	"github.com/starleapstudio/ai-devops/internal/domain"
 	"strings"
 	"time"
 )
 
 var (
-	ErrNotFound      = errors.New("not found")
-	ErrConflict      = errors.New("conflict")
-	ErrInvalidCreds  = errors.New("invalid credentials")
-	ErrInvalidInput  = errors.New("invalid input")
-	ErrUnauthorized  = errors.New("unauthorized")
-	ErrForbidden     = errors.New("forbidden")
+	ErrNotFound     = domain.ErrNotFound
+	ErrConflict     = domain.ErrConflict
+	ErrInvalidCreds = domain.ErrInvalidCreds
+	ErrInvalidInput = domain.ErrInvalidInput
+	ErrUnauthorized = domain.ErrUnauthorized
+	ErrForbidden    = domain.ErrForbidden
 )
 
 type Store struct {

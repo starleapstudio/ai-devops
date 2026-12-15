@@ -13,7 +13,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/starleapstudio/ai-devops/internal/adapters/outbound/crypto"
+	"github.com/starleapstudio/ai-devops/internal/adapters/outbound/mysql"
 	"github.com/starleapstudio/ai-devops/internal/agentcoord"
+	"github.com/starleapstudio/ai-devops/internal/application"
 	"github.com/starleapstudio/ai-devops/internal/auth"
 	"github.com/starleapstudio/ai-devops/internal/boards"
 	"github.com/starleapstudio/ai-devops/internal/config"
@@ -51,7 +54,12 @@ func main() {
 	authStore := auth.NewStore(sqlDB)
 	sessions := auth.NewSessionManager(cfg.SessionSecret, secureCookie)
 	authMW := &auth.Middleware{Store: authStore, Session: sessions}
-	authH := &auth.Handlers{Store: authStore, Session: sessions}
+	authSvc := application.NewAuthService(
+		mysql.NewUserRepository(sqlDB),
+		crypto.NewPasswordHasher(),
+		crypto.NewTokenHasher(),
+	)
+	authH := &auth.Handlers{Store: authStore, Session: sessions, Auth: authSvc}
 	projectStore := projects.NewStore(sqlDB)
 	projectH := &projects.Handlers{Store: projectStore}
 	repoStore := repos.NewStore(sqlDB, cfg.GitDataDir, cfg.AppBaseURL)

@@ -1,27 +1,13 @@
 package httpx
 
 import (
-	"encoding/json"
-	"net/http"
+	inbound "github.com/starleapstudio/ai-devops/internal/adapters/inbound/httpx"
 )
 
-type ErrorBody struct {
-	Error string `json:"error"`
-}
+type ErrorBody = inbound.ErrorBody
 
-func JSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func Error(w http.ResponseWriter, status int, msg string) {
-	JSON(w, status, ErrorBody{Error: msg})
-}
-
-func DecodeJSON(r *http.Request, dst any) error {
-	defer r.Body.Close()
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	return dec.Decode(dst)
-}
+var (
+	JSON       = inbound.JSON
+	Error      = inbound.Error
+	DecodeJSON = inbound.DecodeJSON
+)
