@@ -1,0 +1,140 @@
+package repos
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"strings"
+
+	"github.com/starleapstudio/ai-devops/internal/api/auth"
+	"github.com/starleapstudio/ai-devops/internal/api/gitstore"
+)
+
+type Store struct {
+	db         *sql.DB
+	gitDataDir string
+	baseURL    string
+}
+
+func NewStore(db *sql.DB, gitDataDir, baseURL string) *Store {
+	return &Store{db: db, gitDataDir: gitDataDir, baseURL: strings.TrimRight(baseURL, "/")}
+}
+
+func (s *Store) AbsPath(rel string) string {
+	return gitstore.AbsPath(s.gitDataDir, rel)
+}
+
+func (s *Store) CloneURL(projectKey, name string) string {
+	return s.baseURL + "/git/" + projectKey + "/" + name + ".git"
+}
+
+func (s *Store) List(ctx context.Context, projectID int64, projectKey string) ([]Repository, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, project_id, name, default_branch, disk_path, created_at
+FROM repositories WHERE project_id = ? ORDER BY name`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []Repository
+	for rows.Next() {
+		r, err := scanRepo(rows)
+		if err != nil {
+			return nil, err
+		}
+		r.ProjectKey = projectKey
+		r.CloneURL = s.CloneURL(projectKey, r.Name)
+		out = append(out, r)
+	}
+	if out == nil {
+		out = []Repository{}
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetByName(ctx context.Context, projectID int64, projectKey, name string) (Repository, error) {
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, project_id, name, default_branch, disk_path, created_at
+FROM repositories WHERE project_id = ? AND name = ?`, projectID, name)
+	r, err := scanRepo(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Repository{}, auth.ErrNotFound
+	}
+	if err != nil {
+		return Repository{}, err
+	}
+	r.ProjectKey = projectKey
+	r.CloneURL = s.CloneURL(projectKey, r.Name)
+	return r, nil
+}
+
+func (s *Store) GetByProjectKeyAndName(ctx context.Context, projectKey, name string) (Repository, error) {
+	var r Repository
+	err := s.db.QueryRowContext(ctx, `
+SELECT r.id, r.project_id, r.name, r.default_branch, r.disk_path, r.created_at
+FROM repositories r
+JOIN projects p ON p.id = r.project_id
+WHERE p.`+"`key`"+` = ? AND r.name = ?`, projectKey, name).Scan(
+		&r.ID, &r.ProjectID, &r.Name, &r.DefaultBranch, &r.DiskPath, &r.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Repository{}, auth.ErrNotFound
+	}
+	if err != nil {
+		return Repository{}, err
+	}
+	r.ProjectKey = projectKey
+	r.CloneURL = s.CloneURL(projectKey, r.Name)
+	return r, nil
+}
+
+func (s *Store) Create(ctx context.Context, projectID int64, projectKey, name, defaultBranch string) (Repository, error) {
+	name = strings.TrimSpace(name)
+	if !gitstore.ValidRepoName(name) {
+		return Repository{}, auth.ErrInvalidInput
+	}
+	if defaultBranch == "" {
+		defaultBranch = "main"
+	}
+	rel := gitstore.RelDiskPath(projectKey, name)
+	abs := s.AbsPath(rel)
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Repository{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(ctx, `
+INSERT INTO repositories (project_id, name, default_branch, disk_path)
+VALUES (?, ?, ?, ?)`, projectID, name, defaultBranch, rel)
+	if err != nil {
+		if strings.Contains(err.Error(), "Duplicate") || strings.Contains(err.Error(), "1062") {
+			return Repository{}, auth.ErrConflict
+		}
+		return Repository{}, err
+	}
+	if _, err := res.LastInsertId(); err != nil {
+		return Repository{}, err
+	}
+	if err := gitstore.InitBare(abs); err != nil {
+		return Repository{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		_ = os.RemoveAll(abs)
+		return Repository{}, err
+	}
+	return s.GetByName(ctx, projectID, projectKey, name)
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanRepo(row rowScanner) (Repository, error) {
+	var r Repository
+	err := row.Scan(&r.ID, &r.ProjectID, &r.Name, &r.DefaultBranch, &r.DiskPath, &r.CreatedAt)
+	return r, err
+}
