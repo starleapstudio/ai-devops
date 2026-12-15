@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Enforce ≥80% statement coverage on hexagonal core packages.
+# Enforce ≥80% statement coverage on hexagonal core packages (per api service).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 THRESHOLD="${COVER_THRESHOLD:-80}"
 PACKAGES=(
-  ./internal/domain/auth
-  ./internal/domain/boards
-  ./internal/domain/pipelines
-  ./internal/domain/projects
-  ./internal/domain/repos
-  ./internal/application
-  ./internal/adapters/outbound/crypto
-  ./internal/adapters/inbound/httpx
+  ./internal/api/domain/auth
+  ./internal/api/domain/boards
+  ./internal/api/domain/pipelines
+  ./internal/api/domain/projects
+  ./internal/api/domain/repos
+  ./internal/api/application
+  ./internal/api/adapters/outbound/crypto
+  ./pkg/httpx
 )
 
 fail=0
@@ -36,8 +36,7 @@ for pkg in "${PACKAGES[@]}"; do
   fi
 done
 
-# Also run remaining unit tests that are not gated (git path helpers, etc.)
-go test ./internal/adapters/outbound/git/...
+go test ./internal/api/adapters/outbound/git/... ./internal/agent/...
 
 if [[ "$fail" -ne 0 ]]; then
   echo "Coverage gate failed"

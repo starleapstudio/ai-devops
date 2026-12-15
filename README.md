@@ -56,7 +56,7 @@ docker compose --profile demo up -d
 
 ### 后端（Go 1.22+）
 
-架构约定见 [`docs/architecture.md`](docs/architecture.md)（六边形：domain / interfaces / application / adapters）。
+架构约定见 [`docs/architecture.md`](docs/architecture.md)（按服务隔离 `internal/api` · `internal/agent`，服务内六边形；共享 `pkg/`）。
 
 ```bash
 go mod tidy

@@ -13,14 +13,14 @@ agent:
 
 # Unit tests (hexagonal core + adapters with UT)
 test:
-	go test ./internal/domain/... ./internal/application/... ./internal/adapters/... ./internal/interfaces/...
+	go test ./internal/api/... ./internal/agent/... ./pkg/...
 
 # Coverage gate: each core package ≥80%
 cover:
 	bash scripts/check-coverage.sh
 
 cover-report:
-	go test ./internal/domain/... ./internal/application/... ./internal/adapters/outbound/crypto/... ./internal/adapters/inbound/httpx/... \
+	go test ./internal/api/domain/... ./internal/api/application/... ./internal/api/adapters/outbound/crypto/... ./pkg/httpx/... \
 		-coverprofile=coverage.out -covermode=atomic
 	go tool cover -func=coverage.out | tail -20
 
