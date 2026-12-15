@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/starleapstudio/ai-devops/internal/auth"
+	"github.com/starleapstudio/ai-devops/internal/boards"
 	"github.com/starleapstudio/ai-devops/internal/config"
 	"github.com/starleapstudio/ai-devops/internal/db"
 	"github.com/starleapstudio/ai-devops/internal/githttp"
@@ -53,6 +54,7 @@ func main() {
 	projectH := &projects.Handlers{Store: projectStore}
 	repoStore := repos.NewStore(sqlDB, cfg.GitDataDir, cfg.AppBaseURL)
 	repoH := &repos.Handlers{Repos: repoStore, Projects: projectStore}
+	boardsH := &boards.Handlers{Store: boards.NewStore(sqlDB), Projects: projectStore}
 	gitH := &githttp.Handler{Auth: authStore, Projects: projectStore, Repos: repoStore}
 
 	r := chi.NewRouter()
@@ -76,6 +78,7 @@ func main() {
 			authH.Routes(v1, authMW)
 			projectH.Routes(v1, authMW)
 			repoH.Routes(v1, authMW)
+			boardsH.Routes(v1, authMW)
 		})
 		api.Route("/agent/v1", func(agent chi.Router) {
 			agent.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
