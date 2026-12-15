@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# Enforce ≥80% statement coverage on hexagonal core packages (per api service).
+# Enforce ≥80% statement coverage on hexagonal core packages (per api module).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 THRESHOLD="${COVER_THRESHOLD:-80}"
 PACKAGES=(
-  ./internal/api/domain/auth
-  ./internal/api/domain/boards
-  ./internal/api/domain/pipelines
-  ./internal/api/domain/projects
-  ./internal/api/domain/repos
-  ./internal/api/application
-  ./internal/api/adapters/outbound/crypto
+  ./internal/api/auth/domain
+  ./internal/api/boards/domain
+  ./internal/api/pipelines/domain
+  ./internal/api/projects/domain
+  ./internal/api/repos/domain
+  ./internal/api/auth/application
+  ./internal/api/boards/application
+  ./internal/api/pipelines/application
+  ./internal/api/projects/application
+  ./internal/api/shared/crypto
   ./pkg/httpx
 )
 
@@ -36,7 +39,7 @@ for pkg in "${PACKAGES[@]}"; do
   fi
 done
 
-go test ./internal/api/adapters/outbound/git/... ./internal/agent/...
+go test ./internal/api/shared/git/... ./internal/agent/...
 
 if [[ "$fail" -ne 0 ]]; then
   echo "Coverage gate failed"
