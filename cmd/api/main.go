@@ -16,7 +16,9 @@ import (
 	"github.com/starleapstudio/ai-devops/internal/auth"
 	"github.com/starleapstudio/ai-devops/internal/config"
 	"github.com/starleapstudio/ai-devops/internal/db"
+	"github.com/starleapstudio/ai-devops/internal/githttp"
 	"github.com/starleapstudio/ai-devops/internal/projects"
+	"github.com/starleapstudio/ai-devops/internal/repos"
 )
 
 func main() {
@@ -47,41 +49,52 @@ func main() {
 	sessions := auth.NewSessionManager(cfg.SessionSecret, secureCookie)
 	authMW := &auth.Middleware{Store: authStore, Session: sessions}
 	authH := &auth.Handlers{Store: authStore, Session: sessions}
-	projectH := &projects.Handlers{Store: projects.NewStore(sqlDB)}
+	projectStore := projects.NewStore(sqlDB)
+	projectH := &projects.Handlers{Store: projectStore}
+	repoStore := repos.NewStore(sqlDB, cfg.GitDataDir, cfg.AppBaseURL)
+	repoH := &repos.Handlers{Repos: repoStore, Projects: projectStore}
+	gitH := &githttp.Handler{Auth: authStore, Projects: projectStore, Repos: repoStore}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(60 * time.Second))
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	r.Route("/api/v1", func(api chi.Router) {
-		api.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"message":"ai-devops api"}`))
+	r.Group(func(api chi.Router) {
+		api.Use(middleware.Timeout(60 * time.Second))
+		api.Route("/api/v1", func(v1 chi.Router) {
+			v1.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"message":"ai-devops api"}`))
+			})
+			authH.Routes(v1, authMW)
+			projectH.Routes(v1, authMW)
+			repoH.Routes(v1, authMW)
 		})
-		authH.Routes(api, authMW)
-		projectH.Routes(api, authMW)
+		api.Route("/agent/v1", func(agent chi.Router) {
+			agent.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"message":"agent protocol skeleton"}`))
+			})
+		})
 	})
 
-	r.Route("/agent/v1", func(agent chi.Router) {
-		agent.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"message":"agent protocol skeleton"}`))
-		})
+	r.Group(func(git chi.Router) {
+		git.Use(middleware.Timeout(10 * time.Minute))
+		git.Handle("/git/*", gitH)
 	})
 
 	addr := cfg.HTTPAddr
 	srv := &http.Server{Addr: addr, Handler: r}
 
 	go func() {
-		log.Printf("api listening on %s", addr)
+		log.Printf("api listening on %s (git_data=%s)", addr, cfg.GitDataDir)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("listen: %v", err)
 		}

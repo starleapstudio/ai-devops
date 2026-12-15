@@ -68,14 +68,22 @@ export SESSION_SECRET=dev-only-change-me
 ./bin/api
 ```
 
-已实现（Phase 0 / auth-projects）：
+已实现（Phase 0）：
+
+**auth-projects**
 
 - `POST /api/v1/auth/register|login` · `POST /api/v1/auth/logout`
 - `GET|PATCH /api/v1/me` · `GET|POST /api/v1/me/pats` · `DELETE /api/v1/me/pats/{id}`
 - `GET|POST /api/v1/projects` · `GET|PATCH /api/v1/projects/{key}`
 - `GET|POST /api/v1/projects/{key}/members` · `PATCH|DELETE .../members/{userId}`
 
-会话：HttpOnly Cookie（JWT，`aidevops_session`）。PAT：`Authorization: Bearer aidp_…`。
+**git-http-browse**
+
+- `GET|POST /api/v1/projects/{key}/repos` · `GET .../repos/{repo}`
+- `GET .../tree|blob|commits|branches`
+- Git Smart HTTP：`/git/{projectKey}/{repo}.git`（Basic：用户名任意 + PAT；需 `repo:read`/`repo:write` ∩ 项目角色）
+
+会话：HttpOnly Cookie（JWT，`aidevops_session`）。PAT：`Authorization: Bearer aidp_…` 或 Git Basic 密码。
 
 ### 前端
 
