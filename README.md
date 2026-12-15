@@ -62,17 +62,28 @@ make api          # → bin/api
 make agent        # → bin/agent
 
 # 需要本机 MariaDB，或先起 compose 的 db
-export DB_DSN='ai:ai@tcp(127.0.0.1:3306)/ai_devops?parseTime=true&loc=Local&multiStatements=true'
+export DB_DSN='ai:ai@tcp(127.0.0.1:3306)/ai_devops?parseTime=true&loc=Local&charset=utf8mb4'
 export MIGRATIONS_DIR=schemas/sql
+export SESSION_SECRET=dev-only-change-me
 ./bin/api
 ```
+
+已实现（Phase 0 / auth-projects）：
+
+- `POST /api/v1/auth/register|login` · `POST /api/v1/auth/logout`
+- `GET|PATCH /api/v1/me` · `GET|POST /api/v1/me/pats` · `DELETE /api/v1/me/pats/{id}`
+- `GET|POST /api/v1/projects` · `GET|PATCH /api/v1/projects/{key}`
+- `GET|POST /api/v1/projects/{key}/members` · `PATCH|DELETE .../members/{userId}`
+
+会话：HttpOnly Cookie（JWT，`aidevops_session`）。PAT：`Authorization: Bearer aidp_…`。
 
 ### 前端
 
 ```bash
 cd web
 npm install
-npm run dev       # http://localhost:3000
+# 可选：API_INTERNAL_URL=http://127.0.0.1:8080（默认即此，用于 rewrite /api）
+npm run dev       # http://localhost:3000 — 登录/注册/项目/成员/PAT 已接 API
 ```
 
 生产构建：`npm run build`（`output: "standalone"`，供 Compose 镜像使用）。

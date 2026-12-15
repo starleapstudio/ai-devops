@@ -23,7 +23,7 @@ func Load() Config {
 	return Config{
 		HTTPAddr:               getenv("HTTP_ADDR", ":8080"),
 		AppBaseURL:             getenv("APP_BASE_URL", "http://localhost"),
-		DBDSN:                  getenv("DB_DSN", "ai:ai@tcp(localhost:3306)/ai_devops?parseTime=true&loc=Local&multiStatements=true"),
+		DBDSN:                  getenv("DB_DSN", "ai:ai@tcp(localhost:3306)/ai_devops?parseTime=true&loc=Local&charset=utf8mb4"),
 		MigrationsDir:          getenv("MIGRATIONS_DIR", "schemas/sql"),
 		GitDataDir:             getenv("GIT_DATA_DIR", "./data/git"),
 		ArtifactDataDir:        getenv("ARTIFACT_DATA_DIR", "./data/artifacts"),

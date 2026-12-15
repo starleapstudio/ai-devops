@@ -52,6 +52,9 @@ export function ProjectShell({
         </Link>
         <Typography.Text type="secondary">项目 {projectKey}</Typography.Text>
         <div style={{ flex: 1 }} />
+        <Link href="/projects" style={{ marginRight: 16 }}>
+          项目列表
+        </Link>
         <Link href="/user/settings">用户设置</Link>
       </Header>
       <Layout>
