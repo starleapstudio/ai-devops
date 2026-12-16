@@ -261,6 +261,56 @@ type RepoRepository interface {
 	AbsPath(diskPath string) string
 }
 
+// --- pull requests ---
+
+type PullRequest struct {
+	ID             int64
+	RepoID         int64
+	Number         int
+	Title          string
+	Description    string
+	SourceBranch   string
+	TargetBranch   string
+	AuthorID       int64
+	AuthorName     string
+	Status         string
+	MergeCommitSHA string
+	AssigneeIDs    []int64
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type PullRequestReview struct {
+	ID         int64
+	PRID       int64
+	ReviewerID int64
+	ReviewerName string
+	State      string
+	Body       string
+	CreatedAt  time.Time
+}
+
+type PRWorkItemLink struct {
+	WorkItemID int64
+	Title      string
+	Type       string
+	State      string
+}
+
+type PullRequestRepository interface {
+	ListPRs(ctx context.Context, repoID int64, filter string, userID int64) ([]PullRequest, error)
+	GetPR(ctx context.Context, repoID int64, number int) (PullRequest, error)
+	CreatePR(ctx context.Context, repoID, authorID int64, title, description, source, target string, assigneeIDs []int64) (PullRequest, error)
+	UpdatePR(ctx context.Context, repoID int64, number int, title, description *string, assigneeIDs *[]int64) (PullRequest, error)
+	AbandonPR(ctx context.Context, repoID int64, number int) (PullRequest, error)
+	CompletePR(ctx context.Context, repoID int64, number int, mergeSHA string) (PullRequest, error)
+	AddReview(ctx context.Context, prID, reviewerID int64, state, body string) (PullRequestReview, error)
+	ListReviews(ctx context.Context, prID int64) ([]PullRequestReview, error)
+	// SyncPRWorkItemLinks writes pull_request links from #ids in description; does not change work-item state.
+	SyncPRWorkItemLinks(ctx context.Context, projectID, repoID int64, prNumber int, workItemIDs []int64) error
+	ListPRWorkItemLinks(ctx context.Context, projectID, repoID int64, prNumber int) ([]PRWorkItemLink, error)
+}
+
 // --- git browsing (outbound) ---
 
 // TreeEntry/BlobResult/CommitInfo/BranchInfo mirror shared/git browse types
@@ -281,6 +331,15 @@ type GitBrowser interface {
 	ListBranches(absPath string) ([]BranchInfo, error)
 	// NotFound reports whether err means "ref/path not found" for 404 mapping.
 	NotFound(err error) bool
+}
+
+// GitMerger is the outbound port for branch existence checks, diffs, and rebase+FF merge.
+type GitMerger interface {
+	BranchExists(absPath, branch string) (bool, error)
+	UnifiedDiff(absPath, source, target string) (string, error)
+	RebaseAndFastForward(absPath, source, target string) (mergeTip string, err error)
+	IsRebaseConflict(err error) bool
+	IsNotFound(err error) bool
 }
 
 type Pool struct {

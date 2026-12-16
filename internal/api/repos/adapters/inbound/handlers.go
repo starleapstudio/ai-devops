@@ -158,5 +158,6 @@ func (h *Handlers) Routes(r chi.Router, mw *auth.Middleware) {
 		pr.Get("/projects/{key}/repos/{repo}/blob", h.Blob)
 		pr.Get("/projects/{key}/repos/{repo}/commits", h.Commits)
 		pr.Get("/projects/{key}/repos/{repo}/branches", h.Branches)
+		h.RegisterPullRoutes(pr)
 	})
 }
