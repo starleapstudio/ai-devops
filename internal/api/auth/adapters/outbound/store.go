@@ -243,3 +243,65 @@ func isDuplicate(err error) bool {
 	msg := err.Error()
 	return strings.Contains(msg, "Duplicate") || strings.Contains(msg, "1062")
 }
+
+type SSHKey struct {
+	ID          int64
+	Title       string
+	PublicKey   string
+	Fingerprint string
+	CreatedAt   time.Time
+}
+
+func (s *Store) ListSSHKeys(ctx context.Context, userID int64) ([]SSHKey, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, title, public_key, fingerprint, created_at
+FROM ssh_keys WHERE user_id = ? ORDER BY id DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SSHKey
+	for rows.Next() {
+		var k SSHKey
+		if err := rows.Scan(&k.ID, &k.Title, &k.PublicKey, &k.Fingerprint, &k.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	if out == nil {
+		out = []SSHKey{}
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) CreateSSHKey(ctx context.Context, userID int64, title, publicKey, fingerprint string) (SSHKey, error) {
+	res, err := s.db.ExecContext(ctx, `
+INSERT INTO ssh_keys (user_id, title, public_key, fingerprint)
+VALUES (?, ?, ?, ?)`, userID, title, publicKey, fingerprint)
+	if err != nil {
+		if isDuplicate(err) {
+			return SSHKey{}, ErrConflict
+		}
+		return SSHKey{}, err
+	}
+	id, _ := res.LastInsertId()
+	row := s.db.QueryRowContext(ctx, `
+SELECT id, title, public_key, fingerprint, created_at FROM ssh_keys WHERE id = ? AND user_id = ?`, id, userID)
+	var k SSHKey
+	if err := row.Scan(&k.ID, &k.Title, &k.PublicKey, &k.Fingerprint, &k.CreatedAt); err != nil {
+		return SSHKey{}, err
+	}
+	return k, nil
+}
+
+func (s *Store) DeleteSSHKey(ctx context.Context, userID, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM ssh_keys WHERE id = ? AND user_id = ?`, id, userID)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

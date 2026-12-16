@@ -44,6 +44,16 @@ type AgentTokenChecker interface {
 	ValidAgentToken(ctx context.Context, plaintext string) bool
 }
 
+// PushNotifier is invoked after a successful git-receive-pack with changed branch tips.
+type PushNotifier interface {
+	OnGitPush(ctx context.Context, projectKey, repoName string, branchTips map[string]string)
+}
+
+// TipReader snapshots branch tips for push detection (implemented by shared/git).
+type TipReader interface {
+	BranchTips(absPath string) (map[string]string, error)
+}
+
 // Role permissions are pure domain rules.
 var (
 	canRead  = domainprojects.CanRead
@@ -60,6 +70,8 @@ type Handler struct {
 	Projects ProjectAccess
 	Repos    RepoLookup
 	Agents   AgentTokenChecker
+	Push     PushNotifier // optional; nil disables push triggers
+	Tips     TipReader    // optional; required when Push is set
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -92,9 +104,45 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	projectRoot := filepath.Dir(abs)
+
+	var before map[string]string
+	if needWrite && h.Push != nil && h.Tips != nil {
+		before, _ = h.Tips.BranchTips(abs)
+	}
+
 	if err := runHTTPBackend(w, r, projectRoot, pathInfo); err != nil {
 		log.Printf("githttp %s/%s: %v", projectKey, repoName, err)
+		return
 	}
+
+	if needWrite && h.Push != nil && h.Tips != nil {
+		after, err := h.Tips.BranchTips(abs)
+		if err != nil {
+			log.Printf("githttp tips after push %s/%s: %v", projectKey, repoName, err)
+			return
+		}
+		changed := diffTips(before, after)
+		if len(changed) > 0 {
+			h.Push.OnGitPush(r.Context(), projectKey, repoName, changed)
+		}
+	}
+}
+
+func diffTips(before, after map[string]string) map[string]string {
+	if after == nil {
+		return nil
+	}
+	if before == nil {
+		before = map[string]string{}
+	}
+	changed := map[string]string{}
+	for name, sha := range after {
+		prev, ok := before[name]
+		if !ok || prev != sha {
+			changed[name] = sha
+		}
+	}
+	return changed
 }
 
 func (h *Handler) authenticate(r *http.Request, projectKey string, needWrite bool) (domainprojects.Role, error) {

@@ -289,6 +289,38 @@ func (h *Handlers) PullDiff(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"diff": diff})
 }
 
+func (h *Handlers) PullChecks(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
+		return
+	}
+	n, err := h.prNumber(r)
+	if err != nil {
+		httpx.WriteErr(w, domain.ErrInvalidInput)
+		return
+	}
+	runs, sha, err := h.Svc.PullChecks(r.Context(), h.key(r), uid, h.repoName(r), n)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	items := make([]map[string]any, 0, len(runs))
+	for _, run := range runs {
+		items = append(items, map[string]any{
+			"runId":        run.ID,
+			"pipelineId":   run.PipelineID,
+			"pipelineName": run.PipelineName,
+			"status":       run.Status,
+			"trigger":      run.Trigger,
+			"commitSha":    run.CommitSHA,
+			"branch":       run.Branch,
+			"createdAt":    run.CreatedAt,
+		})
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"commitSha": sha, "items": items})
+}
+
 func (h *Handlers) PullLinks(w http.ResponseWriter, r *http.Request) {
 	uid, ok := h.userID(r)
 	if !ok {
@@ -323,5 +355,6 @@ func (h *Handlers) RegisterPullRoutes(pr chi.Router) {
 	pr.Post("/projects/{key}/repos/{repo}/pulls/{number}/reviews", h.AddReview)
 	pr.Get("/projects/{key}/repos/{repo}/pulls/{number}/reviews", h.ListReviews)
 	pr.Get("/projects/{key}/repos/{repo}/pulls/{number}/diff", h.PullDiff)
+	pr.Get("/projects/{key}/repos/{repo}/pulls/{number}/checks", h.PullChecks)
 	pr.Get("/projects/{key}/repos/{repo}/pulls/{number}/links", h.PullLinks)
 }

@@ -25,17 +25,28 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+type SSHKey = {
+  id: number;
+  title: string;
+  publicKey: string;
+  fingerprint: string;
+  createdAt: string;
+};
+
 export default function UserSettingsPage() {
   const { message, modal } = App.useApp();
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [pats, setPats] = useState<PAT[]>([]);
+  const [sshKeys, setSshKeys] = useState<SSHKey[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [patOpen, setPatOpen] = useState(false);
+  const [sshOpen, setSshOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [form] = Form.useForm();
   const [patForm] = Form.useForm();
+  const [sshForm] = Form.useForm();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -46,8 +57,12 @@ export default function UserSettingsPage() {
         displayName: me.displayName,
         email: me.email,
       });
-      const res = await apiGet<{ items: PAT[] }>("/api/v1/me/pats");
+      const [res, ssh] = await Promise.all([
+        apiGet<{ items: PAT[] }>("/api/v1/me/pats"),
+        apiGet<{ items: SSHKey[] }>("/api/v1/me/ssh-keys"),
+      ]);
       setPats(res.items || []);
+      setSshKeys(ssh.items || []);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         router.replace("/login");
@@ -174,11 +189,102 @@ export default function UserSettingsPage() {
             {
               key: "ssh",
               label: "SSH 公钥",
-              children: <Typography.Text type="secondary">Phase 1</Typography.Text>,
+              children: (
+                <>
+                  <Typography.Paragraph type="secondary">
+                    已保存公钥与指纹，可用于后续 SSH clone/push。当前默认仍用 HTTPS+PAT；SSH 传输（sshd /
+                    authorized_keys）若未部署则无法直连。
+                  </Typography.Paragraph>
+                  <Space style={{ marginBottom: 16 }}>
+                    <Button type="primary" onClick={() => setSshOpen(true)}>
+                      添加公钥
+                    </Button>
+                  </Space>
+                  <Table
+                    rowKey="id"
+                    dataSource={sshKeys}
+                    pagination={false}
+                    columns={[
+                      { title: "标题", dataIndex: "title" },
+                      { title: "指纹", dataIndex: "fingerprint" },
+                      {
+                        title: "创建时间",
+                        dataIndex: "createdAt",
+                        render: (t: string) => new Date(t).toLocaleString(),
+                      },
+                      {
+                        title: "操作",
+                        render: (_: unknown, row: SSHKey) => (
+                          <Button
+                            danger
+                            type="link"
+                            onClick={() => {
+                              modal.confirm({
+                                title: "删除此公钥？",
+                                okText: "删除",
+                                okButtonProps: { danger: true },
+                                onOk: async () => {
+                                  try {
+                                    await apiSend(`/api/v1/me/ssh-keys/${row.id}`, "DELETE");
+                                    message.success("已删除");
+                                    await load();
+                                  } catch (e) {
+                                    message.error(
+                                      e instanceof ApiError ? e.message : "删除失败",
+                                    );
+                                  }
+                                },
+                              });
+                            }}
+                          >
+                            删除
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                </>
+              ),
             },
           ]}
         />
       </Card>
+
+      <Modal
+        title="添加 SSH 公钥"
+        open={sshOpen}
+        onCancel={() => setSshOpen(false)}
+        confirmLoading={creating}
+        onOk={() => sshForm.submit()}
+        okText="添加"
+        destroyOnHidden
+      >
+        <Form
+          form={sshForm}
+          layout="vertical"
+          onFinish={async (values: { title: string; publicKey: string }) => {
+            setCreating(true);
+            try {
+              await apiSend("/api/v1/me/ssh-keys", "POST", values);
+              setSshOpen(false);
+              sshForm.resetFields();
+              message.success("已添加");
+              await load();
+            } catch (e) {
+              message.error(e instanceof ApiError ? e.message : "添加失败");
+            } finally {
+              setCreating(false);
+            }
+          }}
+        >
+          <Form.Item label="标题" name="title" rules={[{ required: true }]}>
+            <Input placeholder="例如 laptop" />
+          </Form.Item>
+          <Form.Item label="公钥" name="publicKey" rules={[{ required: true }]}>
+            <Input.TextArea rows={4} placeholder="ssh-ed25519 AAAA… comment" />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title="创建个人访问令牌"

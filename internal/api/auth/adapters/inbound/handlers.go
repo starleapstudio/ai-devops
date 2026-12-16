@@ -171,6 +171,54 @@ func (h *Handlers) DeletePAT(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type createSSHReq struct {
+	Title     string `json:"title"`
+	PublicKey string `json:"publicKey"`
+}
+
+func (h *Handlers) ListSSHKeys(w http.ResponseWriter, r *http.Request) {
+	u, _ := UserFromContext(r.Context())
+	list, err := h.Auth.ListSSHKeys(r.Context(), u.ID)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	out := make([]SSHKey, 0, len(list))
+	for _, k := range list {
+		out = append(out, toWireSSHKey(k))
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": out})
+}
+
+func (h *Handlers) CreateSSHKey(w http.ResponseWriter, r *http.Request) {
+	u, _ := UserFromContext(r.Context())
+	var req createSSHReq
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
+		return
+	}
+	k, err := h.Auth.CreateSSHKey(r.Context(), u.ID, req.Title, req.PublicKey)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, toWireSSHKey(k))
+}
+
+func (h *Handlers) DeleteSSHKey(w http.ResponseWriter, r *http.Request) {
+	u, _ := UserFromContext(r.Context())
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
+		return
+	}
+	if err := h.Auth.DeleteSSHKey(r.Context(), u.ID, id); err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handlers) Routes(r chi.Router, mw *Middleware) {
 	r.Post("/auth/register", h.Register)
 	r.Post("/auth/login", h.Login)
@@ -183,5 +231,8 @@ func (h *Handlers) Routes(r chi.Router, mw *Middleware) {
 		pr.Get("/me/pats", h.ListPATs)
 		pr.Post("/me/pats", h.CreatePAT)
 		pr.Delete("/me/pats/{id}", h.DeletePAT)
+		pr.Get("/me/ssh-keys", h.ListSSHKeys)
+		pr.Post("/me/ssh-keys", h.CreateSSHKey)
+		pr.Delete("/me/ssh-keys/{id}", h.DeleteSSHKey)
 	})
 }

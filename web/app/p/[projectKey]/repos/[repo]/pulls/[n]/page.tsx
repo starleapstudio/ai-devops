@@ -48,6 +48,16 @@ type WILink = {
   state: string;
 };
 
+type CheckRun = {
+  runId: number;
+  pipelineName: string;
+  status: string;
+  trigger: string;
+  commitSha: string;
+  branch: string;
+  createdAt: string;
+};
+
 const statusColor: Record<string, string> = {
   active: "processing",
   completed: "success",
@@ -74,6 +84,8 @@ export default function PullDetailPage() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [links, setLinks] = useState<WILink[]>([]);
   const [diff, setDiff] = useState("");
+  const [checks, setChecks] = useState<CheckRun[]>([]);
+  const [checkSha, setCheckSha] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -82,7 +94,7 @@ export default function PullDetailPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [pull, revs, ln, df] = await Promise.all([
+      const [pull, revs, ln, df, ck] = await Promise.all([
         apiGet<Pull>(`/api/v1/projects/${projectKey}/repos/${repo}/pulls/${number}`),
         apiGet<{ items: Review[] }>(
           `/api/v1/projects/${projectKey}/repos/${repo}/pulls/${number}/reviews`,
@@ -93,11 +105,16 @@ export default function PullDetailPage() {
         apiGet<{ diff: string }>(
           `/api/v1/projects/${projectKey}/repos/${repo}/pulls/${number}/diff`,
         ),
+        apiGet<{ commitSha: string; items: CheckRun[] }>(
+          `/api/v1/projects/${projectKey}/repos/${repo}/pulls/${number}/checks`,
+        ),
       ]);
       setPr(pull);
       setReviews(revs.items || []);
       setLinks(ln.items || []);
       setDiff(df.diff || "");
+      setChecks(ck.items || []);
+      setCheckSha(ck.commitSha || "");
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         router.replace("/login");
@@ -293,9 +310,42 @@ export default function PullDetailPage() {
                 key: "checks",
                 label: "检查",
                 children: (
-                  <Typography.Text type="secondary">
-                    管道检查状态将在后续 Phase 1 项（push 触发）接入。
-                  </Typography.Text>
+                  <div>
+                    {checkSha ? (
+                      <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
+                        源分支 tip：{checkSha.slice(0, 7)}
+                      </Typography.Paragraph>
+                    ) : null}
+                    <List
+                      locale={{
+                        emptyText: "暂无关联管道运行（推送匹配分支后将自动触发）",
+                      }}
+                      dataSource={checks}
+                      renderItem={(item) => (
+                        <List.Item>
+                          <Space>
+                            <Tag
+                              color={
+                                item.status === "succeeded"
+                                  ? "success"
+                                  : item.status === "failed"
+                                    ? "error"
+                                    : item.status === "running" || item.status === "queued"
+                                      ? "processing"
+                                      : "default"
+                              }
+                            >
+                              {item.status}
+                            </Tag>
+                            <Link href={`/p/${projectKey}/pipelines/runs/${item.runId}`}>
+                              #{item.runId} {item.pipelineName}
+                            </Link>
+                            <Typography.Text type="secondary">{item.trigger}</Typography.Text>
+                          </Space>
+                        </List.Item>
+                      )}
+                    />
+                  </div>
                 ),
               },
             ]}

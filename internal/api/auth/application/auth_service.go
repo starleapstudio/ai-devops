@@ -117,3 +117,24 @@ func (s *AuthService) AuthenticatePAT(ctx context.Context, plaintext string) (do
 	u.PasswordHash = ""
 	return u, p, nil
 }
+
+func (s *AuthService) ListSSHKeys(ctx context.Context, userID int64) ([]domainauth.SSHKey, error) {
+	return s.Users.ListSSHKeys(ctx, userID)
+}
+
+func (s *AuthService) CreateSSHKey(ctx context.Context, userID int64, title, publicKey string) (domainauth.SSHKey, error) {
+	norm, err := domainauth.NormalizeSSHPublicKey(publicKey)
+	if err != nil {
+		return domainauth.SSHKey{}, err
+	}
+	fp, err := domainauth.FingerprintSHA256(norm)
+	if err != nil {
+		return domainauth.SSHKey{}, err
+	}
+	title = domainauth.NormalizeSSHTitle(title)
+	return s.Users.CreateSSHKey(ctx, userID, title, norm, fp)
+}
+
+func (s *AuthService) DeleteSSHKey(ctx context.Context, userID, id int64) error {
+	return s.Users.DeleteSSHKey(ctx, userID, id)
+}

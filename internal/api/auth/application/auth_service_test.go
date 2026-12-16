@@ -52,6 +52,22 @@ func TestAuthService_RegisterLoginPAT(t *testing.T) {
 	if err != domain.ErrInvalidInput {
 		t.Fatal(err)
 	}
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC4o1fiJ9x2ubtOmFE8vQBYjsEmraehMiYFtcQLk6QdY test@ai-devops"
+	ssh, err := svc.CreateSSHKey(context.Background(), u.ID, "laptop", key)
+	if err != nil || ssh.Fingerprint == "" {
+		t.Fatal(err, ssh)
+	}
+	keys, err := svc.ListSSHKeys(context.Background(), u.ID)
+	if err != nil || len(keys) != 1 {
+		t.Fatal(err, keys)
+	}
+	if err := svc.DeleteSSHKey(context.Background(), u.ID, ssh.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateSSHKey(context.Background(), u.ID, "bad", "not-a-key"); err != domain.ErrInvalidInput {
+		t.Fatal(err)
+	}
+
 	list, err := svc.ListPATs(context.Background(), u.ID)
 	if err != nil || len(list) == 0 {
 		t.Fatal(err)

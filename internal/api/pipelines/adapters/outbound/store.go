@@ -152,6 +152,74 @@ type CreateRunResult struct {
 }
 
 func (s *Store) createManualRun(ctx context.Context, projectID, pipelineID int64, branch string) (CreateRunResult, error) {
+	return s.createTriggeredRun(ctx, projectID, pipelineID, "manual", branch, "")
+}
+
+func (s *Store) listPipelinesByRepo(ctx context.Context, projectID, repoID int64) ([]Pipeline, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT p.id, p.project_id, p.repo_id, r.name, p.name, p.yaml_path, p.default_branch
+FROM pipelines p
+JOIN repositories r ON r.id = p.repo_id
+WHERE p.project_id = ? AND p.repo_id = ?
+ORDER BY p.id DESC`, projectID, repoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Pipeline
+	for rows.Next() {
+		var p Pipeline
+		if err := rows.Scan(&p.ID, &p.ProjectID, &p.RepoID, &p.RepoName, &p.Name, &p.YAMLPath, &p.DefaultBranch); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	if out == nil {
+		out = []Pipeline{}
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) listRunsByCommit(ctx context.Context, projectID, repoID int64, commitSHA string) ([]Run, error) {
+	commitSHA = strings.TrimSpace(commitSHA)
+	if commitSHA == "" {
+		return []Run{}, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT r.id, r.pipeline_id, p.name, r.status, r.`+"`trigger`"+`, r.commit_sha, r.branch,
+       r.agent_id, r.started_at, r.finished_at, r.created_at
+FROM pipeline_runs r
+JOIN pipelines p ON p.id = r.pipeline_id
+WHERE p.project_id = ? AND p.repo_id = ? AND r.commit_sha = ?
+ORDER BY r.id DESC LIMIT 50`, projectID, repoID, commitSHA)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		run, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, run)
+	}
+	if out == nil {
+		out = []Run{}
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) createTriggeredRun(ctx context.Context, projectID, pipelineID int64, trigger, branch, commitSHA string) (CreateRunResult, error) {
+	trigger = strings.TrimSpace(trigger)
+	if trigger == "" {
+		trigger = "manual"
+	}
+	switch trigger {
+	case "manual", "push", "pr":
+	default:
+		return CreateRunResult{}, domain.ErrInvalidInput
+	}
 	p, err := s.getPipeline(ctx, projectID, pipelineID)
 	if err != nil {
 		return CreateRunResult{}, err
@@ -163,9 +231,12 @@ func (s *Store) createManualRun(ctx context.Context, projectID, pipelineID int64
 	if err != nil {
 		return CreateRunResult{}, err
 	}
-	sha, err := s.ResolveCommit(diskPath, branch)
-	if err != nil {
-		return CreateRunResult{}, err
+	sha := strings.TrimSpace(commitSHA)
+	if sha == "" {
+		sha, err = s.ResolveCommit(diskPath, branch)
+		if err != nil {
+			return CreateRunResult{}, err
+		}
 	}
 	raw, err := s.readYAML(diskPath, branch, p.YAMLPath)
 	if err != nil || len(raw) == 0 {
@@ -184,7 +255,7 @@ func (s *Store) createManualRun(ctx context.Context, projectID, pipelineID int64
 
 	res, err := tx.ExecContext(ctx, `
 INSERT INTO pipeline_runs (pipeline_id, status, `+"`trigger`"+`, commit_sha, branch)
-VALUES (?, 'queued', 'manual', ?, ?)`, pipelineID, sha, branch)
+VALUES (?, 'queued', ?, ?, ?)`, pipelineID, trigger, sha, branch)
 	if err != nil {
 		return CreateRunResult{}, err
 	}

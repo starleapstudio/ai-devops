@@ -69,6 +69,34 @@ func (r *UserRepository) FindUserByPAT(ctx context.Context, tokenHash string) (d
 	return toDomainUser(u), toDomainPAT(p), err
 }
 
+func (r *UserRepository) ListSSHKeys(ctx context.Context, userID int64) ([]domainauth.SSHKey, error) {
+	list, err := r.Store.ListSSHKeys(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domainauth.SSHKey, 0, len(list))
+	for _, k := range list {
+		out = append(out, domainauth.SSHKey{
+			ID: k.ID, Title: k.Title, PublicKey: k.PublicKey, Fingerprint: k.Fingerprint, CreatedAt: k.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (r *UserRepository) CreateSSHKey(ctx context.Context, userID int64, title, publicKey, fingerprint string) (domainauth.SSHKey, error) {
+	k, err := r.Store.CreateSSHKey(ctx, userID, title, publicKey, fingerprint)
+	if err != nil {
+		return domainauth.SSHKey{}, err
+	}
+	return domainauth.SSHKey{
+		ID: k.ID, Title: k.Title, PublicKey: k.PublicKey, Fingerprint: k.Fingerprint, CreatedAt: k.CreatedAt,
+	}, nil
+}
+
+func (r *UserRepository) DeleteSSHKey(ctx context.Context, userID, id int64) error {
+	return r.Store.DeleteSSHKey(ctx, userID, id)
+}
+
 func toDomainUser(u auth.User) domainauth.User {
 	return domainauth.User{
 		ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,

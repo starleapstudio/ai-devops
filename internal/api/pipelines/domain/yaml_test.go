@@ -36,6 +36,66 @@ stages:
 	}
 }
 
+func TestPushTriggerParsing(t *testing.T) {
+	doc, _, err := ParseYAML([]byte(DefaultPipelineYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	br, ok := PushTriggerEnabled(doc.On)
+	if !ok || len(br) != 1 || br[0] != "main" {
+		t.Fatalf("default push: %v %v", br, ok)
+	}
+	if !MatchesPushBranch(br, "main") || MatchesPushBranch(br, "dev") {
+		t.Fatal("match")
+	}
+	br, ok = PushTriggerEnabled(map[string]any{"push": true})
+	if !ok || br != nil {
+		t.Fatal(br, ok)
+	}
+	br, ok = PushTriggerEnabled(map[string]any{"push": false})
+	if ok || br != nil {
+		t.Fatal("disabled", br, ok)
+	}
+	if !MatchesPushBranch(nil, "any") {
+		t.Fatal("any")
+	}
+	br, ok = PushTriggerEnabled(map[string]any{"push": map[string]any{"branches": []any{"a", "b"}}})
+	if !ok || len(br) != 2 {
+		t.Fatal(br, ok)
+	}
+	br, ok = PushTriggerEnabled(map[string]any{"push": map[string]any{"branches": "develop"}})
+	if !ok || len(br) != 1 || br[0] != "develop" {
+		t.Fatal(br, ok)
+	}
+	br, ok = PushTriggerEnabled(map[string]any{"push": map[string]any{"branches": []string{"x", " ", "y"}}})
+	if !ok || len(br) != 2 {
+		t.Fatal(br, ok)
+	}
+	br, ok = PushTriggerEnabled(map[string]any{"push": map[string]any{}})
+	if !ok || br != nil {
+		t.Fatal("push map no branches", br, ok)
+	}
+	br, ok = PushTriggerEnabled(map[string]any{"push": map[any]any{"branches": []any{"z"}}})
+	if !ok || len(br) != 1 || br[0] != "z" {
+		t.Fatal("map[any]", br, ok)
+	}
+	if _, ok := PushTriggerEnabled(nil); ok {
+		t.Fatal("nil on")
+	}
+	if _, ok := PushTriggerEnabled(map[string]any{"manual": true}); ok {
+		t.Fatal("push absent")
+	}
+	if _, ok := PushTriggerEnabled(map[string]any{"push": 123}); ok {
+		t.Fatal("bad type")
+	}
+	if MatchesPushBranch([]string{"main"}, "") {
+		t.Fatal("empty branch")
+	}
+	if len(normalizeBranchList(42)) != 0 || len(normalizeBranchList("")) != 0 {
+		t.Fatal("normalize junk")
+	}
+}
+
 func TestLabelsAndRunHelpers(t *testing.T) {
 	if !LabelsMatch(nil, []string{"a"}) || !LabelsMatch([]string{"linux"}, []string{"linux", "docker"}) {
 		t.Fatal("match")

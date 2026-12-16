@@ -38,6 +38,7 @@ import (
 	"github.com/starleapstudio/ai-devops/internal/api/shared/config"
 	"github.com/starleapstudio/ai-devops/internal/api/shared/crypto"
 	"github.com/starleapstudio/ai-devops/internal/api/shared/db"
+	gitrepo "github.com/starleapstudio/ai-devops/internal/api/shared/git"
 	interfaces "github.com/starleapstudio/ai-devops/internal/api/shared/ports"
 )
 
@@ -86,7 +87,7 @@ func main() {
 	projSvc := projapp.NewProjectsService(projRepo)
 	boardSvc := boardapp.NewBoardsService(boardRepo, projSvc)
 	pipeSvc := pipeapp.NewPipelinesService(pipeRepo, projSvc, cfg.AppBaseURL)
-	repoSvc := repoapp.NewReposService(repoRepo, gitBrowser, projSvc).WithPulls(repoRepo, gitMerger)
+	repoSvc := repoapp.NewReposService(repoRepo, gitBrowser, projSvc).WithPulls(repoRepo, gitMerger).WithChecks(pipeSvc)
 	agentSvc := agentapp.NewAgentsService(agentRepo, pipeRepo, projSvc, cfg.AppBaseURL, tokenHasher)
 	agentSvc.PollWait = 25 * time.Second
 
@@ -108,6 +109,8 @@ func main() {
 		Projects: projectAccessAdapter{repo: projRepo},
 		Repos:    repoPathAdapter{repo: repoRepo},
 		Agents:   agentH,
+		Push:     pushTriggerAdapter{pipes: pipeSvc, repos: repoRepo},
+		Tips:     tipReaderAdapter{},
 	}
 
 	r := chi.NewRouter()
@@ -194,4 +197,42 @@ func (a repoPathAdapter) RepoAbsPath(ctx context.Context, projectKey, repoName s
 		return "", err
 	}
 	return a.repo.AbsPath(repo.DiskPath), nil
+}
+
+// tipReaderAdapter adapts shared/git BranchTips to githttp.TipReader.
+type tipReaderAdapter struct{}
+
+func (tipReaderAdapter) BranchTips(absPath string) (map[string]string, error) {
+	return gitrepo.BranchTips(absPath)
+}
+
+// pushTriggerAdapter enqueues pipeline runs after git push.
+type pushTriggerAdapter struct {
+	pipes *pipeapp.PipelinesService
+	repos interfaces.RepoRepository
+}
+
+func (a pushTriggerAdapter) OnGitPush(ctx context.Context, projectKey, repoName string, branchTips map[string]string) {
+	repo, err := a.repos.GetByProjectKeyAndName(ctx, projectKey, repoName)
+	if err != nil {
+		log.Printf("push trigger: repo %s/%s: %v", projectKey, repoName, err)
+		return
+	}
+	for branch, sha := range branchTips {
+		runs, err := a.pipes.HandlePush(ctx, repo.ProjectID, repo.ID, branch, sha)
+		if err != nil {
+			log.Printf("push trigger: handle %s@%s: %v", branch, sha[:min(7, len(sha))], err)
+			continue
+		}
+		if len(runs) > 0 {
+			log.Printf("push trigger: %s/%s %s → %d run(s)", projectKey, repoName, branch, len(runs))
+		}
+	}
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
