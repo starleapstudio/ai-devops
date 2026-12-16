@@ -81,14 +81,19 @@ func main() {
 	passwordHasher := crypto.NewPasswordHasher()
 	tokenHasher := crypto.NewTokenHasher()
 	sessions := auth.NewSessionManager(cfg.SessionSecret, secureCookie)
+	secretBox, err := crypto.NewSecretBox(cfg.SecretsKey)
+	if err != nil {
+		log.Fatalf("secrets key: %v", err)
+	}
 
 	// --- application services (depend on ports only) ---
 	authSvc := application.NewAuthService(authUserRepo, passwordHasher, tokenHasher)
 	projSvc := projapp.NewProjectsService(projRepo)
+	secretsSvc := projapp.NewSecretsService(projSvc, projRepo, secretBox)
 	boardSvc := boardapp.NewBoardsService(boardRepo, projSvc)
 	pipeSvc := pipeapp.NewPipelinesService(pipeRepo, projSvc, cfg.AppBaseURL)
 	repoSvc := repoapp.NewReposService(repoRepo, gitBrowser, projSvc).WithPulls(repoRepo, gitMerger).WithChecks(pipeSvc)
-	agentSvc := agentapp.NewAgentsService(agentRepo, pipeRepo, projSvc, cfg.AppBaseURL, tokenHasher)
+	agentSvc := agentapp.NewAgentsService(agentRepo, pipeRepo, projSvc, cfg.AppBaseURL, tokenHasher).WithSecrets(secretsSvc)
 	agentSvc.PollWait = 25 * time.Second
 
 	if _, err := agentSvc.EnsureDefaultPool(ctx); err != nil {
@@ -99,6 +104,7 @@ func main() {
 	authMW := &auth.Middleware{Auth: authSvc, Session: sessions}
 	authH := &auth.Handlers{Auth: authSvc, Session: sessions}
 	projectH := &projects.Handlers{Svc: projSvc}
+	secretsH := &projects.SecretsHandlers{Svc: secretsSvc}
 	boardH := &boards.Handlers{Svc: boardSvc}
 	repoH := &repos.Handlers{Svc: repoSvc}
 	pipeH := &pipelines.Handlers{Svc: pipeSvc}
@@ -108,6 +114,7 @@ func main() {
 		Auth:     gitAuthAdapter{svc: authSvc},
 		Projects: projectAccessAdapter{repo: projRepo},
 		Repos:    repoPathAdapter{repo: repoRepo},
+		ACL:      repoRepo,
 		Agents:   agentH,
 		Push:     pushTriggerAdapter{pipes: pipeSvc, repos: repoRepo},
 		Tips:     tipReaderAdapter{},
@@ -133,6 +140,7 @@ func main() {
 			})
 			authH.Routes(v1, authMW)
 			projectH.Routes(v1, authMW)
+			secretsH.Routes(v1, authMW)
 			repoH.Routes(v1, authMW)
 			boardH.Routes(v1, authMW)
 			pipeH.Routes(v1, authMW)
@@ -197,6 +205,14 @@ func (a repoPathAdapter) RepoAbsPath(ctx context.Context, projectKey, repoName s
 		return "", err
 	}
 	return a.repo.AbsPath(repo.DiskPath), nil
+}
+
+func (a repoPathAdapter) RepoID(ctx context.Context, projectKey, repoName string) (int64, error) {
+	repo, err := a.repo.GetByProjectKeyAndName(ctx, projectKey, repoName)
+	if err != nil {
+		return 0, err
+	}
+	return repo.ID, nil
 }
 
 // tipReaderAdapter adapts shared/git BranchTips to githttp.TipReader.

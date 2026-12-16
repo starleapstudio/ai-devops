@@ -5,9 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	projapp "github.com/starleapstudio/ai-devops/internal/api/projects/application"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	interfaces "github.com/starleapstudio/ai-devops/internal/api/shared/ports"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/redact"
 )
 
 // AgentsService is the inbound application port implementation for the agent
@@ -17,6 +18,7 @@ type AgentsService struct {
 	Agents    interfaces.AgentRepository
 	Pipelines interfaces.PipelineRepository
 	Projects  *projapp.ProjectsService
+	Secrets   *projapp.SecretsService // optional; inject + redact
 	AppBase   string
 	Tokens    interfaces.TokenHasher
 	PollWait  time.Duration
@@ -27,6 +29,12 @@ func NewAgentsService(agents interfaces.AgentRepository, pipelines interfaces.Pi
 		Agents: agents, Pipelines: pipelines, Projects: projects,
 		AppBase: appBase, Tokens: tokens, PollWait: 25 * time.Second,
 	}
+}
+
+// WithSecrets wires project secret inject/redact.
+func (s *AgentsService) WithSecrets(secrets *projapp.SecretsService) *AgentsService {
+	s.Secrets = secrets
+	return s
 }
 
 // RegisterAgent registers a new agent from a registration token.
@@ -78,6 +86,7 @@ func (s *AgentsService) PollJob(ctx context.Context, agentID int64) (*interfaces
 				base := strings.TrimRight(s.AppBase, "/")
 				job.CloneURL = base + "/git/" + job.ProjectKey + "/" + job.RepoName + ".git"
 			}
+			s.injectSecrets(ctx, &job)
 			return &job, nil
 		}
 		if time.Now().After(deadline) {
@@ -111,11 +120,52 @@ func (s *AgentsService) assertAgentOwnsRun(ctx context.Context, agentID, runID i
 	return nil
 }
 
+func (s *AgentsService) injectSecrets(ctx context.Context, job *interfaces.Job) {
+	if s.Secrets == nil || job == nil {
+		return
+	}
+	pid, err := s.Secrets.ResolveProjectID(ctx, job.ProjectKey)
+	if err != nil {
+		return
+	}
+	m, err := s.Secrets.PlaintextMap(ctx, pid)
+	if err != nil || len(m) == 0 {
+		return
+	}
+	if job.Env == nil {
+		job.Env = map[string]string{}
+	}
+	for k, v := range m {
+		job.Env[k] = v // secrets override YAML env on name clash
+	}
+}
+
+func (s *AgentsService) secretValuesForRun(ctx context.Context, runID int64) []string {
+	if s.Secrets == nil {
+		return nil
+	}
+	run, err := s.Pipelines.GetRunUnscoped(ctx, runID)
+	if err != nil {
+		return nil
+	}
+	pid := run.ProjectID
+	if pid == 0 {
+		return nil
+	}
+	vals, err := s.Secrets.PlaintextValues(ctx, pid)
+	if err != nil {
+		return nil
+	}
+	return vals
+}
+
 // AppendLog appends a step log chunk after verifying agent ownership.
+// Secret plaintext substrings are redacted before they hit disk.
 func (s *AgentsService) AppendLog(ctx context.Context, agentID, runID int64, step int, chunk string) error {
 	if err := s.assertAgentOwnsRun(ctx, agentID, runID); err != nil {
 		return err
 	}
+	chunk = redact.Secrets(chunk, s.secretValuesForRun(ctx, runID))
 	return s.Pipelines.AppendStepLog(ctx, runID, step, chunk)
 }
 

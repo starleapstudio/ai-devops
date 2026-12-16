@@ -77,7 +77,7 @@ func (f *FakePipes) CreateTriggeredRun(_ context.Context, projectID, pipelineID 
 		trigger = "manual"
 	}
 	f.NextR++
-	run := interfaces.Run{ID: f.NextR, PipelineID: pipelineID, PipelineName: p.Name, Status: "queued", Trigger: trigger, CommitSHA: commitSHA, Branch: branch, CreatedAt: time.Now(),
+	run := interfaces.Run{ID: f.NextR, ProjectID: projectID, PipelineID: pipelineID, PipelineName: p.Name, Status: "queued", Trigger: trigger, CommitSHA: commitSHA, Branch: branch, CreatedAt: time.Now(),
 		Steps: []interfaces.Step{{ID: 1, RunID: f.NextR, StepIndex: 0, Name: "hello", Status: "pending"}},
 	}
 	f.Runs[run.ID] = run
@@ -335,11 +335,21 @@ func (f *FakeAgents) Heartbeat(_ context.Context, agentID int64, status string) 
 
 // --- projects repository fake ---
 
+type FakeSecret struct {
+	ID        int64
+	ProjectID int64
+	Name      string
+	ValueEnc  []byte
+	CreatedAt time.Time
+}
+
 type FakeProjects struct {
 	Projects map[string]domainprojects.Project
 	Members  map[int64]map[int64]domainprojects.Role
 	Users    map[string]int64
+	Secrets  map[string]FakeSecret
 	Next     int64
+	NextSec  int64
 }
 
 func NewFakeProjects() *FakeProjects {
@@ -347,6 +357,7 @@ func NewFakeProjects() *FakeProjects {
 		Projects: map[string]domainprojects.Project{},
 		Members:  map[int64]map[int64]domainprojects.Role{},
 		Users:    map[string]int64{"alice": 1},
+		Secrets:  map[string]FakeSecret{},
 	}
 }
 
@@ -411,7 +422,52 @@ func (f *FakeProjects) Update(ctx context.Context, key string, name, description
 func (f *FakeProjects) ListMembers(_ context.Context, projectID int64) ([]domainprojects.Member, error) {
 	var out []domainprojects.Member
 	for uid, role := range f.Members[projectID] {
-		out = append(out, domainprojects.Member{UserID: uid, Username: "u", Role: role})
+		uname := "u"
+		for name, id := range f.Users {
+			if id == uid {
+				uname = name
+				break
+			}
+		}
+		out = append(out, domainprojects.Member{UserID: uid, Username: uname, Role: role})
+	}
+	return out, nil
+}
+
+// --- secrets (FakeProjects also implements SecretRepository) ---
+
+func (f *FakeProjects) ListSecrets(_ context.Context, projectID int64) ([]domainprojects.SecretMeta, error) {
+	var out []domainprojects.SecretMeta
+	for name, row := range f.Secrets {
+		if row.ProjectID == projectID {
+			out = append(out, domainprojects.SecretMeta{ID: row.ID, ProjectID: projectID, Name: name, CreatedAt: row.CreatedAt})
+		}
+	}
+	return out, nil
+}
+
+func (f *FakeProjects) UpsertSecret(_ context.Context, projectID int64, name string, valueEnc []byte) (domainprojects.SecretMeta, error) {
+	f.NextSec++
+	m := FakeSecret{ID: f.NextSec, ProjectID: projectID, Name: name, ValueEnc: append([]byte(nil), valueEnc...), CreatedAt: time.Now()}
+	f.Secrets[name] = m
+	return domainprojects.SecretMeta{ID: m.ID, ProjectID: projectID, Name: name, CreatedAt: m.CreatedAt}, nil
+}
+
+func (f *FakeProjects) DeleteSecret(_ context.Context, projectID int64, name string) error {
+	row, ok := f.Secrets[name]
+	if !ok || row.ProjectID != projectID {
+		return domain.ErrNotFound
+	}
+	delete(f.Secrets, name)
+	return nil
+}
+
+func (f *FakeProjects) ListSecretCiphertexts(_ context.Context, projectID int64) (map[string][]byte, error) {
+	out := map[string][]byte{}
+	for name, row := range f.Secrets {
+		if row.ProjectID == projectID {
+			out[name] = append([]byte(nil), row.ValueEnc...)
+		}
 	}
 	return out, nil
 }

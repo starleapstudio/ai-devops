@@ -101,14 +101,14 @@ func (s *ProjectsService) AddMember(ctx context.Context, projectKey string, admi
 
 // UpdateMemberRole changes a member's role (admin only).
 func (s *ProjectsService) UpdateMemberRole(ctx context.Context, projectKey string, adminUserID, memberUserID int64, role string) error {
-	_, err := s.RequireAdmin(ctx, projectKey, adminUserID)
+	p, err := s.RequireAdmin(ctx, projectKey, adminUserID)
 	if err != nil {
 		return err
 	}
 	if !domainprojects.ValidRole(role) {
 		return domain.ErrInvalidInput
 	}
-	return s.Projects.UpdateMemberRole(ctx, 0, memberUserID, domainprojects.Role(role))
+	return s.Projects.UpdateMemberRole(ctx, p.ID, memberUserID, domainprojects.Role(role))
 }
 
 func (s *ProjectsService) ListMembers(ctx context.Context, projectKey string, userID int64) ([]domainprojects.Member, error) {

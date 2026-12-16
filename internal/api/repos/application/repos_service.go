@@ -65,11 +65,7 @@ func (s *ReposService) Create(ctx context.Context, projectKey string, userID int
 }
 
 func (s *ReposService) GetByName(ctx context.Context, projectKey string, userID int64, name string) (interfaces.Repository, error) {
-	p, err := s.Projects.GetForUser(ctx, projectKey, userID)
-	if err != nil {
-		return interfaces.Repository{}, err
-	}
-	return s.Repos.GetByName(ctx, p.ID, p.Key, name)
+	return s.RequireRepoAccess(ctx, projectKey, name, userID, false)
 }
 
 func (s *ReposService) Tree(ctx context.Context, projectKey string, userID int64, name, ref, path string) ([]interfaces.TreeEntry, string, error) {

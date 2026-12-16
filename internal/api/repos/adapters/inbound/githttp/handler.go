@@ -15,8 +15,9 @@ import (
 	"strings"
 
 	domainauth "github.com/starleapstudio/ai-devops/internal/api/auth/domain"
-	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	domainprojects "github.com/starleapstudio/ai-devops/internal/api/projects/domain"
+	domainrepos "github.com/starleapstudio/ai-devops/internal/api/repos/domain"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 )
 
 // GitAuth authenticates Basic credentials for git smart HTTP: PAT users (with
@@ -37,6 +38,13 @@ type ProjectAccess interface {
 // RepoLookup resolves repository on-disk location for git operations.
 type RepoLookup interface {
 	RepoAbsPath(ctx context.Context, projectKey, repoName string) (absPath string, err error)
+	// RepoID returns the repository id for ACL lookups (optional; 0 if unknown).
+	RepoID(ctx context.Context, projectKey, repoName string) (int64, error)
+}
+
+// RepoACL looks up per-user permission overrides.
+type RepoACL interface {
+	GetRepoPermission(ctx context.Context, repoID, userID int64) (level string, ok bool, err error)
 }
 
 // AgentTokenChecker validates Agent tokens for read-only clone during jobs.
@@ -69,6 +77,7 @@ type Handler struct {
 	Auth     GitAuth
 	Projects ProjectAccess
 	Repos    RepoLookup
+	ACL      RepoACL // optional; when set, applies repo_permissions overrides
 	Agents   AgentTokenChecker
 	Push     PushNotifier // optional; nil disables push triggers
 	Tips     TipReader    // optional; required when Push is set
@@ -82,7 +91,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	needWrite := isWriteService(r)
-	role, err := h.authenticate(r, projectKey, needWrite)
+	role, err := h.authenticate(r, projectKey, repoName, needWrite)
 	if err != nil {
 		w.Header().Set("WWW-Authenticate", `Basic realm="AI DevOps Git"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -145,7 +154,7 @@ func diffTips(before, after map[string]string) map[string]string {
 	return changed
 }
 
-func (h *Handler) authenticate(r *http.Request, projectKey string, needWrite bool) (domainprojects.Role, error) {
+func (h *Handler) authenticate(r *http.Request, projectKey, repoName string, needWrite bool) (domainprojects.Role, error) {
 	_, pass, ok := parseBasic(r)
 	if !ok || pass == "" {
 		return "", domain.ErrUnauthorized
@@ -170,7 +179,27 @@ func (h *Handler) authenticate(r *http.Request, projectKey string, needWrite boo
 	if err != nil {
 		return "", domain.ErrForbidden
 	}
+	role = h.applyRepoOverride(r.Context(), projectKey, repoName, u.ID, role)
 	return role, nil
+}
+
+func (h *Handler) applyRepoOverride(ctx context.Context, projectKey, repoName string, userID int64, role domainprojects.Role) domainprojects.Role {
+	if h.ACL == nil || h.Repos == nil {
+		return role
+	}
+	repoID, err := h.Repos.RepoID(ctx, projectKey, repoName)
+	if err != nil || repoID == 0 {
+		return role
+	}
+	lvl, ok, err := h.ACL.GetRepoPermission(ctx, repoID, userID)
+	if err != nil || !ok {
+		return role
+	}
+	level := domainrepos.Level(lvl)
+	if !domainrepos.ValidLevel(string(level)) {
+		return role
+	}
+	return domainrepos.RoleFromLevel(domainrepos.EffectiveLevel(role, &level))
 }
 
 func parseBasic(r *http.Request) (username, password string, ok bool) {

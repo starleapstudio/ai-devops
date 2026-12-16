@@ -5,8 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	projapp "github.com/starleapstudio/ai-devops/internal/api/projects/application"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/crypto"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	"github.com/starleapstudio/ai-devops/internal/api/shared/fakes"
 )
 
@@ -181,5 +182,53 @@ func TestAgentsService_ProjectScopedUI(t *testing.T) {
 	}
 	if _, err := svc.CreateRegToken(context.Background(), "demo", 1); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAgentsService_InjectSecretsAndRedactLogs(t *testing.T) {
+	prepo := fakes.NewFakeProjects()
+	ps := projapp.NewProjectsService(prepo)
+	_, _ = ps.Create(context.Background(), 1, "demo", "Demo", "")
+	box, err := crypto.NewSecretBox("agent-test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets := projapp.NewSecretsService(ps, prepo, box)
+	if _, err := secrets.Upsert(context.Background(), "demo", 1, "API_TOKEN", "super-secret-value"); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewAgentsService(fakes.NewFakeAgents(), fakes.NewFakePipes(), ps, "http://x", &fakes.FakeTokens{}).WithSecrets(secrets)
+	svc.PollWait = 50 * time.Millisecond
+
+	pipe, err := svc.Pipelines.CreatePipeline(context.Background(), 1, 9, "hello", "pipeline.yml", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := svc.Pipelines.CreateManualRun(context.Background(), 1, pipe.ID, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _, err := svc.RegisterAgent(context.Background(), "reg_ok", "b", []string{"linux"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	job, err := svc.PollJob(ctx, a.ID)
+	if err != nil || job == nil {
+		t.Fatal(err, job)
+	}
+	if job.Env["API_TOKEN"] != "super-secret-value" {
+		t.Fatalf("secret not injected: %#v", job.Env)
+	}
+	if err := svc.AppendLog(ctx, a.ID, run.ID, 0, "token=super-secret-value ok"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Pipelines.ReadStepLog(ctx, run.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "token=*** ok" {
+		t.Fatalf("redact: %q", got)
 	}
 }

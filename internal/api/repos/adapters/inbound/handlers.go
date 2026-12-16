@@ -158,6 +158,11 @@ func (h *Handlers) Routes(r chi.Router, mw *auth.Middleware) {
 		pr.Get("/projects/{key}/repos/{repo}/blob", h.Blob)
 		pr.Get("/projects/{key}/repos/{repo}/commits", h.Commits)
 		pr.Get("/projects/{key}/repos/{repo}/branches", h.Branches)
+		pr.Get("/projects/{key}/repo-permissions", h.ListAllRepoPermissions)
+		pr.Get("/projects/{key}/repos/{repo}/permissions", h.ListRepoPermissions)
+		pr.Put("/projects/{key}/repos/{repo}/permissions", h.SetRepoPermission)
+		pr.Put("/projects/{key}/repos/{repo}/permissions/{userId}", h.SetRepoPermission)
+		pr.Delete("/projects/{key}/repos/{repo}/permissions/{userId}", h.DeleteRepoPermission)
 		h.RegisterPullRoutes(pr)
 	})
 }

@@ -3,21 +3,25 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
-	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	projapp "github.com/starleapstudio/ai-devops/internal/api/projects/application"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	"github.com/starleapstudio/ai-devops/internal/api/shared/fakes"
 	"github.com/starleapstudio/ai-devops/internal/api/shared/ports"
 )
 
 type fakeRepos struct {
 	repos  map[string]ports.Repository // key: projectKey/name
+	perms  map[string]string           // key: repoID/userID → level
 	next   int64
 	absCfg string
 }
 
-func newFakeRepos() *fakeRepos { return &fakeRepos{repos: map[string]ports.Repository{}} }
+func newFakeRepos() *fakeRepos {
+	return &fakeRepos{repos: map[string]ports.Repository{}, perms: map[string]string{}}
+}
 
 func (f *fakeRepos) List(_ context.Context, projectID int64, projectKey string) ([]ports.Repository, error) {
 	var out []ports.Repository
@@ -57,6 +61,43 @@ func (f *fakeRepos) Create(_ context.Context, projectID int64, projectKey, name,
 }
 
 func (f *fakeRepos) AbsPath(diskPath string) string { return "/srv/git/" + diskPath }
+
+func (f *fakeRepos) GetRepoPermission(_ context.Context, repoID, userID int64) (string, bool, error) {
+	lvl, ok := f.perms[permKey(repoID, userID)]
+	return lvl, ok, nil
+}
+
+func (f *fakeRepos) ListRepoPermissions(_ context.Context, repoID int64) ([]ports.RepoPermission, error) {
+	var out []ports.RepoPermission
+	prefix := permKey(repoID, 0)[:len(permKey(repoID, 0))-1] // unused; iterate map
+	_ = prefix
+	for k, lvl := range f.perms {
+		var rid, uid int64
+		if _, err := fmt.Sscanf(k, "%d/%d", &rid, &uid); err != nil || rid != repoID {
+			continue
+		}
+		out = append(out, ports.RepoPermission{RepoID: rid, UserID: uid, Username: "u", Level: lvl})
+	}
+	return out, nil
+}
+
+func (f *fakeRepos) SetRepoPermission(_ context.Context, repoID, userID int64, level string) error {
+	f.perms[permKey(repoID, userID)] = level
+	return nil
+}
+
+func (f *fakeRepos) DeleteRepoPermission(_ context.Context, repoID, userID int64) error {
+	k := permKey(repoID, userID)
+	if _, ok := f.perms[k]; !ok {
+		return domain.ErrNotFound
+	}
+	delete(f.perms, k)
+	return nil
+}
+
+func permKey(repoID, userID int64) string {
+	return fmt.Sprintf("%d/%d", repoID, userID)
+}
 
 type fakeGit struct {
 	trees     map[string][]ports.TreeEntry

@@ -14,6 +14,7 @@ type Config struct {
 	GitDataDir             string
 	ArtifactDataDir        string
 	SessionSecret          string
+	SecretsKey             string
 	ArtifactTTLDays        int
 	AgentHeartbeatTimeoutS int
 }
@@ -28,6 +29,7 @@ func Load() Config {
 		GitDataDir:             getenv("GIT_DATA_DIR", "./data/git"),
 		ArtifactDataDir:        getenv("ARTIFACT_DATA_DIR", "./data/artifacts"),
 		SessionSecret:          getenv("SESSION_SECRET", "dev-only-change-me"),
+		SecretsKey:             getenv("SECRETS_KEY", "dev-only-secrets-key-change-me"),
 		ArtifactTTLDays:        getenvInt("ARTIFACT_TTL_DAYS", 14),
 		AgentHeartbeatTimeoutS: getenvInt("AGENT_HEARTBEAT_TIMEOUT_SEC", 90),
 	}
