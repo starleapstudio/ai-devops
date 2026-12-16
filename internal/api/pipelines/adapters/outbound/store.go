@@ -26,7 +26,7 @@ func NewStore(db *sql.DB, artifactRoot, gitDataDir string) *Store {
 	return &Store{db: db, artifactRoot: artifactRoot, gitDataDir: gitDataDir}
 }
 
-func (s *Store) ListPipelines(ctx context.Context, projectID int64) ([]Pipeline, error) {
+func (s *Store) listPipelines(ctx context.Context, projectID int64) ([]Pipeline, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT p.id, p.project_id, p.repo_id, r.name, p.name, p.yaml_path, p.default_branch
 FROM pipelines p
@@ -50,7 +50,7 @@ WHERE p.project_id = ? ORDER BY p.id DESC`, projectID)
 	return out, rows.Err()
 }
 
-func (s *Store) GetPipeline(ctx context.Context, projectID, id int64) (Pipeline, error) {
+func (s *Store) getPipeline(ctx context.Context, projectID, id int64) (Pipeline, error) {
 	var p Pipeline
 	var diskPath string
 	err := s.db.QueryRowContext(ctx, `
@@ -74,7 +74,7 @@ WHERE p.project_id = ? AND p.id = ?`, projectID, id).Scan(
 	return p, nil
 }
 
-func (s *Store) CreatePipeline(ctx context.Context, projectID, repoID int64, name, yamlPath, defaultBranch string) (Pipeline, error) {
+func (s *Store) createPipeline(ctx context.Context, projectID, repoID int64, name, yamlPath, defaultBranch string) (Pipeline, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Pipeline{}, domain.ErrInvalidInput
@@ -104,7 +104,7 @@ VALUES (?, ?, ?, ?, ?)`, projectID, repoID, name, yamlPath, defaultBranch)
 		return Pipeline{}, err
 	}
 	id, _ := res.LastInsertId()
-	return s.GetPipeline(ctx, projectID, id)
+	return s.getPipeline(ctx, projectID, id)
 }
 
 func (s *Store) readYAML(diskPath, branch, yamlPath string) ([]byte, error) {
@@ -151,8 +151,8 @@ type CreateRunResult struct {
 	RepoName  string
 }
 
-func (s *Store) CreateManualRun(ctx context.Context, projectID, pipelineID int64, branch string) (CreateRunResult, error) {
-	p, err := s.GetPipeline(ctx, projectID, pipelineID)
+func (s *Store) createManualRun(ctx context.Context, projectID, pipelineID int64, branch string) (CreateRunResult, error) {
+	p, err := s.getPipeline(ctx, projectID, pipelineID)
 	if err != nil {
 		return CreateRunResult{}, err
 	}
@@ -199,7 +199,7 @@ INSERT INTO pipeline_steps (run_id, step_index, name, status) VALUES (?, ?, ?, '
 	if err := tx.Commit(); err != nil {
 		return CreateRunResult{}, err
 	}
-	run, err := s.GetRun(ctx, projectID, runID)
+	run, err := s.getRun(ctx, projectID, runID)
 	if err != nil {
 		return CreateRunResult{}, err
 	}
@@ -209,7 +209,7 @@ INSERT INTO pipeline_steps (run_id, step_index, name, status) VALUES (?, ?, ?, '
 	}, nil
 }
 
-func (s *Store) ListRuns(ctx context.Context, projectID int64, recent bool) ([]Run, error) {
+func (s *Store) listRuns(ctx context.Context, projectID int64, recent bool) ([]Run, error) {
 	limit := 200
 	if recent {
 		limit = 20
@@ -239,7 +239,7 @@ ORDER BY r.id DESC LIMIT ?`, projectID, limit)
 	return out, rows.Err()
 }
 
-func (s *Store) GetRun(ctx context.Context, projectID, runID int64) (Run, error) {
+func (s *Store) getRun(ctx context.Context, projectID, runID int64) (Run, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT r.id, r.pipeline_id, p.name, r.status, r.`+"`trigger`"+`, r.commit_sha, r.branch,
        r.agent_id, r.started_at, r.finished_at, r.created_at
@@ -261,7 +261,7 @@ WHERE p.project_id = ? AND r.id = ?`, projectID, runID)
 	return run, nil
 }
 
-func (s *Store) GetRunByID(ctx context.Context, runID int64) (Run, int64, error) {
+func (s *Store) getRunByID(ctx context.Context, runID int64) (Run, int64, error) {
 	var projectID int64
 	row := s.db.QueryRowContext(ctx, `
 SELECT r.id, r.pipeline_id, p.name, r.status, r.`+"`trigger`"+`, r.commit_sha, r.branch,
@@ -343,7 +343,7 @@ func labelsMatch(required, have []string) bool {
 }
 
 // ClaimQueuedRun claims the oldest queued run whose YAML labels are satisfied by agentLabels.
-func (s *Store) ClaimQueuedRun(ctx context.Context, agentID int64, agentLabels []string) (runID int64, ok bool, err error) {
+func (s *Store) claimQueuedRun(ctx context.Context, agentID int64, agentLabels []string) (runID int64, ok bool, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, false, err
@@ -407,7 +407,7 @@ func (s *Store) runRequiredLabels(ctx context.Context, runID int64) ([]string, e
 	return labels, err
 }
 
-func (s *Store) AppendStepLog(ctx context.Context, runID int64, stepIndex int, chunk string) error {
+func (s *Store) appendStepLog(ctx context.Context, runID int64, stepIndex int, chunk string) error {
 	dir := filepath.Join(s.artifactRoot, "logs", fmt.Sprintf("%d", runID))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -428,7 +428,7 @@ WHERE run_id=? AND step_index=?`, rel, runID, stepIndex)
 	return err
 }
 
-func (s *Store) ReadStepLog(ctx context.Context, runID int64, stepIndex int) (string, error) {
+func (s *Store) readStepLog(ctx context.Context, runID int64, stepIndex int) (string, error) {
 	var logPath sql.NullString
 	err := s.db.QueryRowContext(ctx, `
 SELECT log_path FROM pipeline_steps WHERE run_id=? AND step_index=?`, runID, stepIndex).Scan(&logPath)
@@ -448,7 +448,7 @@ SELECT log_path FROM pipeline_steps WHERE run_id=? AND step_index=?`, runID, ste
 	return string(b), nil
 }
 
-func (s *Store) CompleteStep(ctx context.Context, runID int64, stepIndex int, exitCode int) error {
+func (s *Store) completeStep(ctx context.Context, runID int64, stepIndex int, exitCode int) error {
 	var cur string
 	err := s.db.QueryRowContext(ctx, `
 SELECT status FROM pipeline_steps WHERE run_id=? AND step_index=?`, runID, stepIndex).Scan(&cur)
@@ -471,7 +471,7 @@ UPDATE pipeline_steps SET status=?, exit_code=? WHERE run_id=? AND step_index=?`
 	return err
 }
 
-func (s *Store) CompleteRun(ctx context.Context, runID int64, status string) error {
+func (s *Store) completeRun(ctx context.Context, runID int64, status string) error {
 	if status != "succeeded" && status != "failed" && status != "canceled" {
 		status = "failed"
 	}
@@ -493,7 +493,7 @@ UPDATE pipeline_runs SET status=?, finished_at=? WHERE id=? AND status IN ('queu
 	return err
 }
 
-func (s *Store) SaveArtifact(ctx context.Context, runID int64, name string, data []byte, contentType string) (Artifact, error) {
+func (s *Store) saveArtifact(ctx context.Context, runID int64, name string, data []byte, contentType string) (Artifact, error) {
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
@@ -524,7 +524,7 @@ VALUES (?, ?, ?, ?, ?)`, runID, name, objectKey, len(data), contentType)
 	}, nil
 }
 
-func (s *Store) ListArtifacts(ctx context.Context, runID int64) ([]Artifact, error) {
+func (s *Store) listArtifacts(ctx context.Context, runID int64) ([]Artifact, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, run_id, name, object_key, size_bytes, content_type, created_at
 FROM artifacts WHERE run_id=? ORDER BY id`, runID)
@@ -546,7 +546,7 @@ FROM artifacts WHERE run_id=? ORDER BY id`, runID)
 	return out, rows.Err()
 }
 
-func (s *Store) GetArtifact(ctx context.Context, projectID, artifactID int64) (Artifact, string, error) {
+func (s *Store) getArtifact(ctx context.Context, projectID, artifactID int64) (Artifact, string, error) {
 	var a Artifact
 	err := s.db.QueryRowContext(ctx, `
 SELECT a.id, a.run_id, a.name, a.object_key, a.size_bytes, a.content_type, a.created_at
@@ -577,7 +577,7 @@ FROM pipeline_runs r JOIN pipelines p ON p.id = r.pipeline_id WHERE r.id=?`, run
 	if err != nil {
 		return nil, nil, nil, "", "", err
 	}
-	pipe, err := s.GetPipeline(ctx, projectID, pipelineID)
+	pipe, err := s.getPipeline(ctx, projectID, pipelineID)
 	if err != nil {
 		return nil, nil, nil, "", "", err
 	}
@@ -609,7 +609,7 @@ WHERE r.id=?`, runID).Scan(&pipelineID, &branch, &commitSHA, &projectID, &projec
 	if err != nil {
 		return "", "", "", "", "", err
 	}
-	pipe, err := s.GetPipeline(ctx, projectID, pipelineID)
+	pipe, err := s.getPipeline(ctx, projectID, pipelineID)
 	if err != nil {
 		return "", "", "", "", "", err
 	}

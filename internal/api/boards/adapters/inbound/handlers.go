@@ -2,39 +2,38 @@ package boards
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/starleapstudio/ai-devops/internal/api/auth/adapters/inbound"
+	boardsapp "github.com/starleapstudio/ai-devops/internal/api/boards/application"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
+	interfaces "github.com/starleapstudio/ai-devops/internal/api/shared/ports"
 	"github.com/starleapstudio/ai-devops/pkg/httpx"
-	"github.com/starleapstudio/ai-devops/internal/api/projects/adapters/inbound"
-	"github.com/starleapstudio/ai-devops/internal/api/repos/adapters/inbound"
 )
 
+// Handlers is the inbound HTTP adapter for boards; it depends only on the
+// BoardsService application port implementation.
 type Handlers struct {
-	Store    *Store
-	Projects *projects.Store
+	Svc *boardsapp.BoardsService
 }
 
-func (h *Handlers) project(r *http.Request) (projects.Project, auth.User, error) {
+func (h *Handlers) userID(r *http.Request) (int64, bool) {
 	u, ok := auth.UserFromContext(r.Context())
-	if !ok {
-		return projects.Project{}, auth.User{}, auth.ErrUnauthorized
-	}
-	p, err := h.Projects.GetByKeyForUser(r.Context(), chi.URLParam(r, "key"), u.ID)
-	return p, u, err
+	return u.ID, ok
 }
+
+func (h *Handlers) key(r *http.Request) string { return chi.URLParam(r, "key") }
 
 func (h *Handlers) ListWorkItems(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.project(r)
-	if err != nil {
-		writeProjErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
-	f := ListFilter{
+	f := interfaces.BoardListFilter{
 		Type:  r.URL.Query().Get("type"),
 		State: r.URL.Query().Get("state"),
 	}
@@ -59,12 +58,12 @@ func (h *Handlers) ListWorkItems(w http.ResponseWriter, r *http.Request) {
 			f.AssigneeID = &id
 		}
 	}
-	items, err := h.Store.ListWorkItems(r.Context(), p.ID, f)
+	items, err := h.Svc.ListWorkItems(r.Context(), h.key(r), uid, f)
 	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "无法列出工作项")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": toWorkItemViews(items)})
 }
 
 type createWIReq struct {
@@ -79,78 +78,62 @@ type createWIReq struct {
 }
 
 func (h *Handlers) CreateWorkItem(w http.ResponseWriter, r *http.Request) {
-	p, u, err := h.project(r)
-	if err != nil {
-		writeProjErr(w, err)
-		return
-	}
-	if !repos.CanWrite(p.MyRole) {
-		httpx.Error(w, http.StatusForbidden, "需要 developer 或 admin")
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
 	var req createWIReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	wi, err := h.Store.CreateWorkItem(r.Context(), p.ID, u.ID, WorkItemType(req.Type), req.Title, req.Description,
-		WorkItemState(req.State), req.AssigneeID, req.IterationID, req.VersionID, req.Priority)
+	wi, err := h.Svc.CreateWorkItem(r.Context(), h.key(r), uid, req.Type, req.Title, req.Description,
+		req.State, req.AssigneeID, req.IterationID, req.VersionID, req.Priority)
 	if err != nil {
-		if errors.Is(err, auth.ErrInvalidInput) {
-			httpx.Error(w, http.StatusBadRequest, "类型/标题/状态不合法")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "创建失败")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, wi)
+	httpx.JSON(w, http.StatusCreated, toWorkItemView(wi))
 }
 
 func (h *Handlers) GetWorkItem(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.project(r)
-	if err != nil {
-		writeProjErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的 id")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	wi, err := h.Store.GetWorkItem(r.Context(), p.ID, id)
+	wi, err := h.Svc.GetWorkItem(r.Context(), h.key(r), uid, id)
 	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "工作项不存在")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "查询失败")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, wi)
+	httpx.JSON(w, http.StatusOK, toWorkItemView(wi))
 }
 
 func (h *Handlers) PatchWorkItem(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.project(r)
-	if err != nil {
-		writeProjErr(w, err)
-		return
-	}
-	if !repos.CanWrite(p.MyRole) {
-		httpx.Error(w, http.StatusForbidden, "需要 developer 或 admin")
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的 id")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
 
 	var raw map[string]json.RawMessage
 	if err := httpx.DecodeJSON(r, &raw); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	patch := PatchWorkItem{}
+	patch := interfaces.BoardPatch{}
 	if v, ok := raw["type"]; ok {
 		var s string
 		_ = json.Unmarshal(v, &s)
@@ -177,183 +160,157 @@ func (h *Handlers) PatchWorkItem(w http.ResponseWriter, r *http.Request) {
 		patch.Priority = &n
 	}
 	if v, ok := raw["assigneeId"]; ok {
-		var idPtr *int64
 		if string(v) != "null" {
 			var n int64
 			_ = json.Unmarshal(v, &n)
-			idPtr = &n
+			patch.AssigneeID = &n
+		} else {
+			patch.ClearAssignee = true
 		}
-		patch.AssigneeID = &idPtr
 	}
 	if v, ok := raw["iterationId"]; ok {
-		var idPtr *int64
 		if string(v) != "null" {
 			var n int64
 			_ = json.Unmarshal(v, &n)
-			idPtr = &n
+			patch.IterationID = &n
+		} else {
+			patch.ClearIteration = true
 		}
-		patch.IterationID = &idPtr
 	}
 	if v, ok := raw["versionId"]; ok {
-		var idPtr *int64
 		if string(v) != "null" {
 			var n int64
 			_ = json.Unmarshal(v, &n)
-			idPtr = &n
+			patch.VersionID = &n
+		} else {
+			patch.ClearVersion = true
 		}
-		patch.VersionID = &idPtr
 	}
 
-	wi, err := h.Store.UpdateWorkItem(r.Context(), p.ID, id, patch)
+	wi, err := h.Svc.PatchWorkItem(r.Context(), h.key(r), uid, id, patch)
 	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "工作项不存在")
-			return
-		}
-		if errors.Is(err, auth.ErrInvalidInput) {
-			httpx.Error(w, http.StatusBadRequest, "字段不合法")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "更新失败")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, wi)
+	httpx.JSON(w, http.StatusOK, toWorkItemView(wi))
 }
 
 func (h *Handlers) ListLinks(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.project(r)
-	if err != nil {
-		writeProjErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的 id")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	items, err := h.Store.ListLinks(r.Context(), p.ID, id)
+	items, err := h.Svc.ListLinks(r.Context(), h.key(r), uid, id)
 	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "工作项不存在")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "无法列出关联")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	out := make([]map[string]any, 0, len(items))
+	for _, l := range items {
+		out = append(out, map[string]any{
+			"id": l.ID, "workItemId": l.WorkItemID, "linkType": l.LinkType, "targetId": l.TargetID, "title": l.Title,
+		})
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
 func (h *Handlers) ParseRefs(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.project(r)
-	if err != nil {
-		writeProjErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
 	var req struct {
 		Text string `json:"text"`
 	}
 	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	items, err := h.Store.ParseRefs(r.Context(), p.ID, req.Text)
+	ids, err := h.Svc.ParseRefs(r.Context(), h.key(r), uid, req.Text)
 	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "解析失败")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	out := make([]int64, 0, len(ids))
+	out = append(out, ids...)
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
 func (h *Handlers) ListIterations(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.project(r)
-	if err != nil {
-		writeProjErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
-	items, err := h.Store.ListIterations(r.Context(), p.ID)
+	items, err := h.Svc.ListIterations(r.Context(), h.key(r), uid)
 	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "无法列出迭代")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": toIterationViews(items)})
 }
 
 func (h *Handlers) CreateIteration(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.project(r)
-	if err != nil {
-		writeProjErr(w, err)
-		return
-	}
-	if !repos.CanWrite(p.MyRole) {
-		httpx.Error(w, http.StatusForbidden, "需要 developer 或 admin")
-		return
-	}
-	var req struct {
-		Name      string  `json:"name"`
-		StartDate *string `json:"startDate"`
-		EndDate   *string `json:"endDate"`
-	}
-	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
-		return
-	}
-	it, err := h.Store.CreateIteration(r.Context(), p.ID, req.Name, req.StartDate, req.EndDate)
-	if err != nil {
-		if errors.Is(err, auth.ErrInvalidInput) {
-			httpx.Error(w, http.StatusBadRequest, "名称或日期不合法")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "创建失败")
-		return
-	}
-	httpx.JSON(w, http.StatusCreated, it)
-}
-
-func (h *Handlers) ListVersions(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.project(r)
-	if err != nil {
-		writeProjErr(w, err)
-		return
-	}
-	items, err := h.Store.ListVersions(r.Context(), p.ID)
-	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "无法列出版本")
-		return
-	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
-}
-
-func (h *Handlers) CreateVersion(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.project(r)
-	if err != nil {
-		writeProjErr(w, err)
-		return
-	}
-	if !repos.CanWrite(p.MyRole) {
-		httpx.Error(w, http.StatusForbidden, "需要 developer 或 admin")
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
 	var req struct {
 		Name string `json:"name"`
 	}
 	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	v, err := h.Store.CreateVersion(r.Context(), p.ID, req.Name)
+	it, err := h.Svc.CreateIteration(r.Context(), h.key(r), uid, req.Name)
 	if err != nil {
-		if errors.Is(err, auth.ErrConflict) {
-			httpx.Error(w, http.StatusConflict, "版本名已存在")
-			return
-		}
-		if errors.Is(err, auth.ErrInvalidInput) {
-			httpx.Error(w, http.StatusBadRequest, "名称必填")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "创建失败")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, v)
+	httpx.JSON(w, http.StatusCreated, map[string]any{"id": it.ID, "name": it.Name})
+}
+
+func (h *Handlers) ListVersions(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
+		return
+	}
+	items, err := h.Svc.ListVersions(r.Context(), h.key(r), uid)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": toVersionViews(items)})
+}
+
+func (h *Handlers) CreateVersion(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
+		return
+	}
+	v, err := h.Svc.CreateVersion(r.Context(), h.key(r), uid, req.Name)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]any{"id": v.ID, "name": v.Name})
 }
 
 func (h *Handlers) Routes(r chi.Router, mw *auth.Middleware) {
@@ -370,16 +327,4 @@ func (h *Handlers) Routes(r chi.Router, mw *auth.Middleware) {
 		pr.Get("/projects/{key}/versions", h.ListVersions)
 		pr.Post("/projects/{key}/versions", h.CreateVersion)
 	})
-}
-
-func writeProjErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, auth.ErrNotFound) {
-		httpx.Error(w, http.StatusNotFound, "项目不存在或无权访问")
-		return
-	}
-	if errors.Is(err, auth.ErrUnauthorized) {
-		httpx.Error(w, http.StatusUnauthorized, "未登录")
-		return
-	}
-	httpx.Error(w, http.StatusInternalServerError, "查询失败")
 }

@@ -8,9 +8,14 @@ import (
 	"regexp"
 	"strings"
 
+	interfaces "github.com/starleapstudio/ai-devops/internal/api/shared/ports"
 )
 
 var keyPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{1,31}$`)
+
+// Store implements interfaces.ProjectRepository (MySQL outbound adapter).
+// Compile-time proof that the outbound adapter only depends on the port.
+var _ interfaces.ProjectRepository = (*Store)(nil)
 
 type Store struct {
 	db *sql.DB
@@ -120,19 +125,28 @@ FROM projects WHERE `+"`key`"+` = ?`, key).Scan(
 	return p, err
 }
 
-func (s *Store) Update(ctx context.Context, key, name, description string) (Project, error) {
-	name = strings.TrimSpace(name)
-	description = strings.TrimSpace(description)
-	if name == "" {
+func (s *Store) Update(ctx context.Context, key string, name, description *string) (Project, error) {
+	if name == nil && description == nil {
+		return s.GetByKey(ctx, key)
+	}
+	n := ""
+	if name != nil {
+		n = strings.TrimSpace(*name)
+	}
+	d := ""
+	if description != nil {
+		d = strings.TrimSpace(*description)
+	}
+	if n == "" {
 		return Project{}, domain.ErrInvalidInput
 	}
 	res, err := s.db.ExecContext(ctx, `
-UPDATE projects SET name = ?, description = ? WHERE `+"`key`"+` = ?`, name, nullIfEmpty(description), key)
+UPDATE projects SET name = ?, description = ? WHERE `+"`key`"+` = ?`, n, nullIfEmpty(d), key)
 	if err != nil {
 		return Project{}, err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
 		return Project{}, domain.ErrNotFound
 	}
 	return s.GetByKey(ctx, key)
@@ -238,6 +252,17 @@ func (s *Store) FindUserIDByUsernameOrEmail(ctx context.Context, login string) (
 	var id int64
 	err := s.db.QueryRowContext(ctx, `
 SELECT id FROM users WHERE username = ? OR email = ?`, login, strings.ToLower(login)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, domain.ErrNotFound
+	}
+	return id, err
+}
+
+// FindUserIDByUsername resolves a username to its user id.
+func (s *Store) FindUserIDByUsername(ctx context.Context, username string) (int64, error) {
+	username = strings.TrimSpace(username)
+	var id int64
+	err := s.db.QueryRowContext(ctx, `SELECT id FROM users WHERE username = ?`, username).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, domain.ErrNotFound
 	}

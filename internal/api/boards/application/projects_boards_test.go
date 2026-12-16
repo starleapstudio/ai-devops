@@ -35,7 +35,7 @@ func TestProjectsAndBoardsServices(t *testing.T) {
 	if _, err := ps.RequireAdmin(context.Background(), "demo", 2); err != domain.ErrForbidden {
 		t.Fatal(err)
 	}
-	if err := ps.AddMember(context.Background(), "demo", 9, "alice", "developer"); err != nil {
+	if _, err := ps.AddMember(context.Background(), "demo", 9, "alice", "developer"); err != nil {
 		t.Fatal(err)
 	}
 	mems, err := ps.ListMembers(context.Background(), "demo", 9)

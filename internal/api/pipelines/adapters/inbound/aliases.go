@@ -1,15 +1,9 @@
 package pipelines
 
 import (
-	"github.com/starleapstudio/ai-devops/internal/api/pipelines/adapters/outbound"
+	pipeapp "github.com/starleapstudio/ai-devops/internal/api/pipelines/application"
 )
 
-type (
-	Store    = store.Store
-	Pipeline = store.Pipeline
-	Run      = store.Run
-	Step     = store.Step
-	Artifact = store.Artifact
-)
-
-var NewStore = store.NewStore
+// NewService re-exports the application service constructor for wiring.
+// The outbound Store is intentionally NOT exposed.
+var NewService = pipeapp.NewPipelinesService

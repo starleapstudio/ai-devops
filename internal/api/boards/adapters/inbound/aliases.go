@@ -1,35 +1,32 @@
 package boards
 
 import (
-	"github.com/starleapstudio/ai-devops/internal/api/boards/adapters/outbound"
+	domainboards "github.com/starleapstudio/ai-devops/internal/api/boards/domain"
+	boardsapp "github.com/starleapstudio/ai-devops/internal/api/boards/application"
 )
 
+// Re-export domain types; the outbound Store is intentionally NOT exposed.
 type (
-	Store         = store.Store
-	ListFilter    = store.ListFilter
-	WorkItem      = store.WorkItem
-	WorkItemType  = store.WorkItemType
-	WorkItemState = store.WorkItemState
-	WorkItemLink  = store.WorkItemLink
-	Iteration     = store.Iteration
-	Version       = store.Version
-	ParsedRef     = store.ParsedRef
-	PatchWorkItem = store.PatchWorkItem
-)
-
-var (
-	NewStore   = store.NewStore
-	ValidType  = store.ValidType
-	ValidState = store.ValidState
+	WorkItemType  = domainboards.WorkItemType
+	WorkItemState = domainboards.WorkItemState
+	WorkItem      = domainboards.WorkItem
 )
 
 const (
-	TypeFeature   = store.TypeFeature
-	TypeUserStory = store.TypeUserStory
-	TypeBug       = store.TypeBug
-	TypeSupport   = store.TypeSupport
-	StateNew      = store.StateNew
-	StateActive   = store.StateActive
-	StateResolved = store.StateResolved
-	StateClosed   = store.StateClosed
+	TypeFeature   = domainboards.TypeFeature
+	TypeUserStory = domainboards.TypeUserStory
+	TypeBug       = domainboards.TypeBug
+	TypeSupport   = domainboards.TypeSupport
+	StateNew      = domainboards.StateNew
+	StateActive   = domainboards.StateActive
+	StateResolved = domainboards.StateResolved
+	StateClosed   = domainboards.StateClosed
+)
+
+var (
+	ValidType  = domainboards.ValidType
+	ValidState = domainboards.ValidState
+
+	// NewService re-exports the application service constructor for wiring.
+	NewService = boardsapp.NewBoardsService
 )

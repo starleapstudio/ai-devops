@@ -1,21 +1,21 @@
 package repos
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/starleapstudio/ai-devops/internal/api/auth/adapters/inbound"
-	"github.com/starleapstudio/ai-devops/internal/api/repos/adapters/outbound/gitstore"
+	reposapp "github.com/starleapstudio/ai-devops/internal/api/repos/application"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	"github.com/starleapstudio/ai-devops/pkg/httpx"
-	"github.com/starleapstudio/ai-devops/internal/api/projects/adapters/inbound"
 )
 
+// Handlers is the inbound HTTP adapter for repos; depends only on the
+// ReposService application port implementation.
 type Handlers struct {
-	Repos     *Store
-	Projects *projects.Store
+	Svc *reposapp.ReposService
 }
 
 type createRepoReq struct {
@@ -23,103 +23,71 @@ type createRepoReq struct {
 	DefaultBranch string `json:"defaultBranch"`
 }
 
-func (h *Handlers) projectForUser(r *http.Request) (projects.Project, auth.User, error) {
+func (h *Handlers) userID(r *http.Request) (int64, bool) {
 	u, ok := auth.UserFromContext(r.Context())
-	if !ok {
-		return projects.Project{}, auth.User{}, auth.ErrUnauthorized
-	}
-	key := chi.URLParam(r, "key")
-	p, err := h.Projects.GetByKeyForUser(r.Context(), key, u.ID)
-	return p, u, err
+	return u.ID, ok
 }
 
+func (h *Handlers) key(r *http.Request) string { return chi.URLParam(r, "key") }
+
 func (h *Handlers) List(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.projectForUser(r)
-	if err != nil {
-		writeProjectErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
-	items, err := h.Repos.List(r.Context(), p.ID, p.Key)
+	items, err := h.Svc.List(r.Context(), h.key(r), uid)
 	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "无法列出仓库")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": toRepoViews(items)})
 }
 
 func (h *Handlers) Create(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.projectForUser(r)
-	if err != nil {
-		writeProjectErr(w, err)
-		return
-	}
-	if !CanWrite(p.MyRole) {
-		httpx.Error(w, http.StatusForbidden, "需要 developer 或 admin")
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
 	var req createRepoReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	repo, err := h.Repos.Create(r.Context(), p.ID, p.Key, req.Name, req.DefaultBranch)
+	repo, err := h.Svc.Create(r.Context(), h.key(r), uid, req.Name, req.DefaultBranch)
 	if err != nil {
-		if errors.Is(err, auth.ErrInvalidInput) {
-			httpx.Error(w, http.StatusBadRequest, "仓库名不合法")
-			return
-		}
-		if errors.Is(err, auth.ErrConflict) {
-			httpx.Error(w, http.StatusConflict, "仓库已存在")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "创建失败: "+err.Error())
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, repo)
+	httpx.JSON(w, http.StatusCreated, toRepoView(repo))
 }
 
 func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.projectForUser(r)
-	if err != nil {
-		writeProjectErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
-	name := chi.URLParam(r, "repo")
-	repo, err := h.Repos.GetByName(r.Context(), p.ID, p.Key, name)
+	repo, err := h.Svc.GetByName(r.Context(), h.key(r), uid, chi.URLParam(r, "repo"))
 	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "仓库不存在")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "查询失败")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, repo)
+	httpx.JSON(w, http.StatusOK, toRepoView(repo))
 }
 
 func (h *Handlers) Tree(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.projectForUser(r)
-	if err != nil {
-		writeProjectErr(w, err)
-		return
-	}
-	repo, err := h.Repos.GetByName(r.Context(), p.ID, p.Key, chi.URLParam(r, "repo"))
-	if err != nil {
-		writeRepoErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
 	ref := r.URL.Query().Get("ref")
-	if ref == "" {
-		ref = repo.DefaultBranch
-	}
 	path := r.URL.Query().Get("path")
-	entries, err := gitstore.ListTree(h.Repos.AbsPath(repo.DiskPath), ref, path)
+	entries, ref, err := h.Svc.Tree(r.Context(), h.key(r), uid, chi.URLParam(r, "repo"), ref, path)
 	if err != nil {
-		if errors.Is(err, gitstore.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, err.Error())
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "读取目录失败")
+		httpx.WriteErr(w, err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
@@ -130,76 +98,51 @@ func (h *Handlers) Tree(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) Blob(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.projectForUser(r)
-	if err != nil {
-		writeProjectErr(w, err)
-		return
-	}
-	repo, err := h.Repos.GetByName(r.Context(), p.ID, p.Key, chi.URLParam(r, "repo"))
-	if err != nil {
-		writeRepoErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
 	ref := r.URL.Query().Get("ref")
-	if ref == "" {
-		ref = repo.DefaultBranch
-	}
 	path := r.URL.Query().Get("path")
-	blob, err := gitstore.ReadBlob(h.Repos.AbsPath(repo.DiskPath), ref, path)
+	blob, ref, err := h.Svc.Blob(r.Context(), h.key(r), uid, chi.URLParam(r, "repo"), ref, path)
 	if err != nil {
-		if errors.Is(err, gitstore.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, err.Error())
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "读取文件失败")
+		httpx.WriteErr(w, err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, blob)
 }
 
 func (h *Handlers) Commits(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.projectForUser(r)
-	if err != nil {
-		writeProjectErr(w, err)
-		return
-	}
-	repo, err := h.Repos.GetByName(r.Context(), p.ID, p.Key, chi.URLParam(r, "repo"))
-	if err != nil {
-		writeRepoErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
 	ref := r.URL.Query().Get("ref")
-	if ref == "" {
-		ref = repo.DefaultBranch
-	}
 	limit := 50
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			limit = n
 		}
 	}
-	items, err := gitstore.ListCommits(h.Repos.AbsPath(repo.DiskPath), ref, limit)
+	items, ref, err := h.Svc.Commits(r.Context(), h.key(r), uid, chi.URLParam(r, "repo"), ref, limit)
 	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "读取提交失败")
+		httpx.WriteErr(w, err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"ref": ref, "items": items})
 }
 
 func (h *Handlers) Branches(w http.ResponseWriter, r *http.Request) {
-	p, _, err := h.projectForUser(r)
-	if err != nil {
-		writeProjectErr(w, err)
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
 		return
 	}
-	repo, err := h.Repos.GetByName(r.Context(), p.ID, p.Key, chi.URLParam(r, "repo"))
+	items, err := h.Svc.Branches(r.Context(), h.key(r), uid, chi.URLParam(r, "repo"))
 	if err != nil {
-		writeRepoErr(w, err)
-		return
-	}
-	items, err := gitstore.ListBranches(h.Repos.AbsPath(repo.DiskPath))
-	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "读取分支失败")
+		httpx.WriteErr(w, err)
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
@@ -216,24 +159,4 @@ func (h *Handlers) Routes(r chi.Router, mw *auth.Middleware) {
 		pr.Get("/projects/{key}/repos/{repo}/commits", h.Commits)
 		pr.Get("/projects/{key}/repos/{repo}/branches", h.Branches)
 	})
-}
-
-func writeProjectErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, auth.ErrNotFound) {
-		httpx.Error(w, http.StatusNotFound, "项目不存在或无权访问")
-		return
-	}
-	if errors.Is(err, auth.ErrUnauthorized) {
-		httpx.Error(w, http.StatusUnauthorized, "未登录")
-		return
-	}
-	httpx.Error(w, http.StatusInternalServerError, "查询失败")
-}
-
-func writeRepoErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, auth.ErrNotFound) {
-		httpx.Error(w, http.StatusNotFound, "仓库不存在")
-		return
-	}
-	httpx.Error(w, http.StatusInternalServerError, "查询失败")
 }

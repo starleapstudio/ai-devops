@@ -122,3 +122,7 @@ func (f *fakeProjects) FindUserIDByUsername(_ context.Context, username string) 
 	return id, nil
 }
 
+func (f *fakeProjects) FindUserIDByUsernameOrEmail(_ context.Context, login string) (int64, error) {
+	return f.FindUserIDByUsername(context.Background(), login)
+}
+

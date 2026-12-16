@@ -1,19 +1,23 @@
 package projects
 
 import (
-	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/starleapstudio/ai-devops/internal/api/auth/adapters/inbound"
+	projapp "github.com/starleapstudio/ai-devops/internal/api/projects/application"
+	domainprojects "github.com/starleapstudio/ai-devops/internal/api/projects/domain"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	"github.com/starleapstudio/ai-devops/pkg/httpx"
 )
 
+// Handlers is the inbound HTTP adapter for projects. It depends only on the
+// application service (inbound port implementation), never on the outbound
+// store — business rules (role checks, validation) live in the service.
 type Handlers struct {
-	Store *Store
+	Svc *projapp.ProjectsService
 }
 
 type createProjectReq struct {
@@ -37,237 +41,158 @@ type patchMemberReq struct {
 	Role string `json:"role"`
 }
 
+func (h *Handlers) currentUser(w http.ResponseWriter, r *http.Request) (user, bool) {
+	u, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
+	}
+	return user{u.ID}, ok
+}
+
+// user is the minimal user info the handler needs from auth context.
+type user struct{ ID int64 }
+
 func (h *Handlers) List(w http.ResponseWriter, r *http.Request) {
-	u, _ := auth.UserFromContext(r.Context())
-	items, err := h.Store.ListForUser(r.Context(), u.ID)
-	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "无法列出项目")
+	u, ok := h.currentUser(w, r)
+	if !ok {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	items, err := h.Svc.List(r.Context(), u.ID)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": toProjectViews(items)})
 }
 
 func (h *Handlers) Create(w http.ResponseWriter, r *http.Request) {
-	u, _ := auth.UserFromContext(r.Context())
+	u, ok := h.currentUser(w, r)
+	if !ok {
+		return
+	}
 	var req createProjectReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	p, err := h.Store.Create(r.Context(), u.ID, req.Key, req.Name, req.Description)
+	p, err := h.Svc.Create(r.Context(), u.ID, req.Key, req.Name, req.Description)
 	if err != nil {
-		if errors.Is(err, auth.ErrInvalidInput) {
-			httpx.Error(w, http.StatusBadRequest, "key 需以字母开头，仅含字母数字_-，长度 2–32；name 必填")
-			return
-		}
-		if errors.Is(err, auth.ErrConflict) {
-			httpx.Error(w, http.StatusConflict, "项目 key 已存在")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "创建失败")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, p)
+	httpx.JSON(w, http.StatusCreated, toProjectView(p, true))
 }
 
 func (h *Handlers) Get(w http.ResponseWriter, r *http.Request) {
-	u, _ := auth.UserFromContext(r.Context())
-	key := chi.URLParam(r, "key")
-	p, err := h.Store.GetByKeyForUser(r.Context(), key, u.ID)
-	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "项目不存在或无权访问")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "查询失败")
+	u, ok := h.currentUser(w, r)
+	if !ok {
 		return
 	}
-	httpx.JSON(w, http.StatusOK, p)
+	p, err := h.Svc.GetForUser(r.Context(), chi.URLParam(r, "key"), u.ID)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, toProjectView(p, true))
 }
 
 func (h *Handlers) Patch(w http.ResponseWriter, r *http.Request) {
-	u, _ := auth.UserFromContext(r.Context())
-	key := chi.URLParam(r, "key")
-	p, err := h.Store.GetByKeyForUser(r.Context(), key, u.ID)
-	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "项目不存在或无权访问")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "查询失败")
-		return
-	}
-	if p.MyRole != RoleAdmin {
-		httpx.Error(w, http.StatusForbidden, "需要 admin 角色")
+	u, ok := h.currentUser(w, r)
+	if !ok {
 		return
 	}
 	var req patchProjectReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	name := p.Name
-	desc := p.Description
-	if req.Name != nil {
-		name = *req.Name
-	}
-	if req.Description != nil {
-		desc = *req.Description
-	}
-	updated, err := h.Store.Update(r.Context(), key, name, desc)
+	p, err := h.Svc.Update(r.Context(), chi.URLParam(r, "key"), u.ID, req.Name, req.Description)
 	if err != nil {
-		if errors.Is(err, auth.ErrInvalidInput) {
-			httpx.Error(w, http.StatusBadRequest, "name 必填")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "更新失败")
+		httpx.WriteErr(w, err)
 		return
 	}
-	updated.MyRole = p.MyRole
-	httpx.JSON(w, http.StatusOK, updated)
+	httpx.JSON(w, http.StatusOK, toProjectView(p, true))
 }
 
 func (h *Handlers) ListMembers(w http.ResponseWriter, r *http.Request) {
-	u, _ := auth.UserFromContext(r.Context())
-	key := chi.URLParam(r, "key")
-	p, err := h.Store.GetByKeyForUser(r.Context(), key, u.ID)
-	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "项目不存在或无权访问")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "查询失败")
+	u, ok := h.currentUser(w, r)
+	if !ok {
 		return
 	}
-	items, err := h.Store.ListMembers(r.Context(), p.ID)
+	items, err := h.Svc.ListMembers(r.Context(), chi.URLParam(r, "key"), u.ID)
 	if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "无法列出成员")
+		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": items})
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": toMemberViews(items)})
 }
 
 func (h *Handlers) AddMember(w http.ResponseWriter, r *http.Request) {
-	u, _ := auth.UserFromContext(r.Context())
-	key := chi.URLParam(r, "key")
-	p, err := h.Store.GetByKeyForUser(r.Context(), key, u.ID)
-	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "项目不存在或无权访问")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "查询失败")
-		return
-	}
-	if p.MyRole != RoleAdmin {
-		httpx.Error(w, http.StatusForbidden, "需要 admin 角色")
+	u, ok := h.currentUser(w, r)
+	if !ok {
 		return
 	}
 	var req addMemberReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	role := Role(strings.TrimSpace(req.Role))
-	if !ValidRole(string(role)) {
-		httpx.Error(w, http.StatusBadRequest, "角色须为 admin/developer/reader")
+	role := req.Role
+	if role == "" {
+		role = string(domainprojects.RoleReader)
+	}
+	var m domainprojects.Member
+	var err error
+	if req.UserID != 0 {
+		err = h.Svc.UpdateMemberRole(r.Context(), chi.URLParam(r, "key"), u.ID, req.UserID, role)
+	} else {
+		m, err = h.Svc.AddMember(r.Context(), chi.URLParam(r, "key"), u.ID, req.Username, role)
+	}
+	if err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
-	uid := req.UserID
-	if uid == 0 {
-		uid, err = h.Store.FindUserIDByUsernameOrEmail(r.Context(), req.Username)
-		if err != nil {
-			httpx.Error(w, http.StatusNotFound, "用户不存在")
-			return
-		}
-	}
-	if err := h.Store.AddMember(r.Context(), p.ID, uid, role); err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "添加成员失败")
+	if req.UserID != 0 {
+		httpx.JSON(w, http.StatusCreated, map[string]any{"userId": req.UserID, "role": role})
 		return
 	}
-	items, _ := h.Store.ListMembers(r.Context(), p.ID)
-	for _, m := range items {
-		if m.UserID == uid {
-			httpx.JSON(w, http.StatusCreated, m)
-			return
-		}
-	}
-	httpx.JSON(w, http.StatusCreated, map[string]any{"userId": uid, "role": role})
+	httpx.JSON(w, http.StatusCreated, toMemberView(m))
 }
 
 func (h *Handlers) PatchMember(w http.ResponseWriter, r *http.Request) {
-	u, _ := auth.UserFromContext(r.Context())
-	key := chi.URLParam(r, "key")
-	p, err := h.Store.GetByKeyForUser(r.Context(), key, u.ID)
-	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "项目不存在或无权访问")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "查询失败")
-		return
-	}
-	if p.MyRole != RoleAdmin {
-		httpx.Error(w, http.StatusForbidden, "需要 admin 角色")
+	u, ok := h.currentUser(w, r)
+	if !ok {
 		return
 	}
 	userID, err := strconv.ParseInt(chi.URLParam(r, "userId"), 10, 64)
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的 userId")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
 	var req patchMemberReq
 	if err := httpx.DecodeJSON(r, &req); err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的请求体")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	role := Role(req.Role)
-	if !ValidRole(string(role)) {
-		httpx.Error(w, http.StatusBadRequest, "角色须为 admin/developer/reader")
-		return
-	}
-	if err := h.Store.UpdateMemberRole(r.Context(), p.ID, userID, role); err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "成员不存在")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "更新失败")
+	if err := h.Svc.UpdateMemberRole(r.Context(), chi.URLParam(r, "key"), u.ID, userID, req.Role); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handlers) RemoveMember(w http.ResponseWriter, r *http.Request) {
-	u, _ := auth.UserFromContext(r.Context())
-	key := chi.URLParam(r, "key")
-	p, err := h.Store.GetByKeyForUser(r.Context(), key, u.ID)
-	if err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "项目不存在或无权访问")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "查询失败")
-		return
-	}
-	if p.MyRole != RoleAdmin {
-		httpx.Error(w, http.StatusForbidden, "需要 admin 角色")
+	u, ok := h.currentUser(w, r)
+	if !ok {
 		return
 	}
 	userID, err := strconv.ParseInt(chi.URLParam(r, "userId"), 10, 64)
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "无效的 userId")
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
 		return
 	}
-	if err := h.Store.RemoveMember(r.Context(), p.ID, userID); err != nil {
-		if errors.Is(err, auth.ErrNotFound) {
-			httpx.Error(w, http.StatusNotFound, "成员不存在")
-			return
-		}
-		if errors.Is(err, auth.ErrInvalidInput) {
-			httpx.Error(w, http.StatusBadRequest, "不能移除最后一位管理员")
-			return
-		}
-		httpx.Error(w, http.StatusInternalServerError, "移除失败")
+	if err := h.Svc.RemoveMember(r.Context(), chi.URLParam(r, "key"), u.ID, userID); err != nil {
+		httpx.WriteErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

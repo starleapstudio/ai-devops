@@ -1,15 +1,9 @@
 package agentcoord
 
 import (
-	"github.com/starleapstudio/ai-devops/internal/api/agents/adapters/outbound"
+	agentsapp "github.com/starleapstudio/ai-devops/internal/api/agents/application"
 )
 
-type (
-	Store                    = store.Store
-	Pool                     = store.Pool
-	Agent                    = store.Agent
-	RegistrationToken        = store.RegistrationToken
-	CreatedRegistrationToken = store.CreatedRegistrationToken
-)
-
-var NewStore = store.NewStore
+// NewService re-exports the application service constructor for wiring.
+// The outbound Store is intentionally NOT exposed.
+var NewService = agentsapp.NewAgentsService

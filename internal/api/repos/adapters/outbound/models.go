@@ -1,7 +1,10 @@
 package store
 
-import "time"
+import (
+	"time"
+)
 
+// Repository is the wire/DB row model kept for HTTP serialization compatibility.
 type Repository struct {
 	ID            int64     `json:"id"`
 	ProjectID     int64     `json:"projectId"`

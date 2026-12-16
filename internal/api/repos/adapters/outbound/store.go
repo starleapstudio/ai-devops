@@ -21,15 +21,15 @@ func NewStore(db *sql.DB, gitDataDir, baseURL string) *Store {
 	return &Store{db: db, gitDataDir: gitDataDir, baseURL: strings.TrimRight(baseURL, "/")}
 }
 
-func (s *Store) AbsPath(rel string) string {
+func (s *Store) absPath(rel string) string {
 	return gitstore.AbsPath(s.gitDataDir, rel)
 }
 
-func (s *Store) CloneURL(projectKey, name string) string {
+func (s *Store) cloneURL(projectKey, name string) string {
 	return s.baseURL + "/git/" + projectKey + "/" + name + ".git"
 }
 
-func (s *Store) List(ctx context.Context, projectID int64, projectKey string) ([]Repository, error) {
+func (s *Store) list(ctx context.Context, projectID int64, projectKey string) ([]Repository, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, project_id, name, default_branch, disk_path, created_at
 FROM repositories WHERE project_id = ? ORDER BY name`, projectID)
@@ -45,7 +45,7 @@ FROM repositories WHERE project_id = ? ORDER BY name`, projectID)
 			return nil, err
 		}
 		r.ProjectKey = projectKey
-		r.CloneURL = s.CloneURL(projectKey, r.Name)
+		r.CloneURL = s.cloneURL(projectKey, r.Name)
 		out = append(out, r)
 	}
 	if out == nil {
@@ -54,7 +54,7 @@ FROM repositories WHERE project_id = ? ORDER BY name`, projectID)
 	return out, rows.Err()
 }
 
-func (s *Store) GetByName(ctx context.Context, projectID int64, projectKey, name string) (Repository, error) {
+func (s *Store) getByName(ctx context.Context, projectID int64, projectKey, name string) (Repository, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, project_id, name, default_branch, disk_path, created_at
 FROM repositories WHERE project_id = ? AND name = ?`, projectID, name)
@@ -66,11 +66,11 @@ FROM repositories WHERE project_id = ? AND name = ?`, projectID, name)
 		return Repository{}, err
 	}
 	r.ProjectKey = projectKey
-	r.CloneURL = s.CloneURL(projectKey, r.Name)
+	r.CloneURL = s.cloneURL(projectKey, r.Name)
 	return r, nil
 }
 
-func (s *Store) GetByProjectKeyAndName(ctx context.Context, projectKey, name string) (Repository, error) {
+func (s *Store) getByProjectKeyAndName(ctx context.Context, projectKey, name string) (Repository, error) {
 	var r Repository
 	err := s.db.QueryRowContext(ctx, `
 SELECT r.id, r.project_id, r.name, r.default_branch, r.disk_path, r.created_at
@@ -86,11 +86,11 @@ WHERE p.`+"`key`"+` = ? AND r.name = ?`, projectKey, name).Scan(
 		return Repository{}, err
 	}
 	r.ProjectKey = projectKey
-	r.CloneURL = s.CloneURL(projectKey, r.Name)
+	r.CloneURL = s.cloneURL(projectKey, r.Name)
 	return r, nil
 }
 
-func (s *Store) Create(ctx context.Context, projectID int64, projectKey, name, defaultBranch string) (Repository, error) {
+func (s *Store) create(ctx context.Context, projectID int64, projectKey, name, defaultBranch string) (Repository, error) {
 	name = strings.TrimSpace(name)
 	if !gitstore.ValidRepoName(name) {
 		return Repository{}, domain.ErrInvalidInput
@@ -99,7 +99,7 @@ func (s *Store) Create(ctx context.Context, projectID int64, projectKey, name, d
 		defaultBranch = "main"
 	}
 	rel := gitstore.RelDiskPath(projectKey, name)
-	abs := s.AbsPath(rel)
+	abs := s.absPath(rel)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -126,7 +126,7 @@ VALUES (?, ?, ?, ?)`, projectID, name, defaultBranch, rel)
 		_ = os.RemoveAll(abs)
 		return Repository{}, err
 	}
-	return s.GetByName(ctx, projectID, projectKey, name)
+	return s.getByName(ctx, projectID, projectKey, name)
 }
 
 type rowScanner interface {

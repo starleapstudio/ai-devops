@@ -4,8 +4,10 @@ import (
 	"context"
 	"time"
 
+	gitrepo "github.com/starleapstudio/ai-devops/internal/api/shared/git"
 	domainauth "github.com/starleapstudio/ai-devops/internal/api/auth/domain"
 	domainboards "github.com/starleapstudio/ai-devops/internal/api/boards/domain"
+	domainpipe "github.com/starleapstudio/ai-devops/internal/api/pipelines/domain"
 	domainprojects "github.com/starleapstudio/ai-devops/internal/api/projects/domain"
 )
 
@@ -71,6 +73,8 @@ type ProjectRepository interface {
 	RemoveMember(ctx context.Context, projectID, userID int64) error
 	RoleOf(ctx context.Context, projectID, userID int64) (domainprojects.Role, error)
 	FindUserIDByUsername(ctx context.Context, username string) (int64, error)
+	// FindUserIDByUsernameOrEmail supports add-member by login (username or email).
+	FindUserIDByUsernameOrEmail(ctx context.Context, login string) (int64, error)
 }
 
 type BoardRepository interface {
@@ -98,12 +102,13 @@ type BoardListFilter struct {
 }
 
 type BoardPatch struct {
-	Title         *string
-	Description   *string
-	State         *string
-	AssigneeID    *int64
+	Type         *string
+	Title        *string
+	Description  *string
+	State        *string
+	AssigneeID   *int64
 	ClearAssignee bool
-	IterationID   *int64
+	IterationID  *int64
 	ClearIteration bool
 	VersionID     *int64
 	ClearVersion  bool
@@ -116,16 +121,17 @@ type WorkItemLink struct {
 	LinkType     string
 	TargetID     string
 	TargetWorkItemID *int64
+	Title        string
 }
 
 type Iteration struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID   int64
+	Name string
 }
 
 type Version struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID   int64
+	Name string
 }
 
 // Pipeline / agent ports kept focused for use-case tests.
@@ -134,18 +140,11 @@ type PipelineYAMLParser interface {
 	Parse(raw []byte) (doc any, flat []FlatStep, err error)
 }
 
-type FlatStep struct {
-	Index   int
-	Name    string
-	Kind    string
-	Script  string
-	Publish []PublishSpec
-}
-
-type PublishSpec struct {
-	Path string
-	Name string
-}
+// FlatStep/PublishSpec are re-exports of the pipelines domain types.
+type (
+	FlatStep   = domainpipe.FlatStep
+	PublishSpec = domainpipe.PublishSpec
+)
 
 type PipelineRepository interface {
 	ListPipelines(ctx context.Context, projectID int64) ([]Pipeline, error)
@@ -154,6 +153,9 @@ type PipelineRepository interface {
 	CreateManualRun(ctx context.Context, projectID, pipelineID int64, branch string) (Run, error)
 	ListRuns(ctx context.Context, projectID int64, recent bool) ([]Run, error)
 	GetRun(ctx context.Context, projectID, runID int64) (Run, error)
+	// GetRunUnscoped fetches a run by ID without project scoping; used by the
+	// agent coordinator to verify which agent claimed a run.
+	GetRunUnscoped(ctx context.Context, runID int64) (Run, error)
 	ListArtifacts(ctx context.Context, runID int64) ([]Artifact, error)
 	GetArtifact(ctx context.Context, projectID, artifactID int64) (art Artifact, absPath string, err error)
 	ReadStepLog(ctx context.Context, runID int64, stepIndex int) (string, error)
@@ -232,6 +234,53 @@ type AgentRepository interface {
 	GetAgent(ctx context.Context, id int64) (Agent, error)
 	FindByTokenHash(ctx context.Context, hash string) (Agent, error)
 	Heartbeat(ctx context.Context, agentID int64, status string) error
+}
+
+// --- repos module ---
+
+// Repository is the repo aggregate exposed to the application layer.
+// It carries presentation-free data; CloneURL is computed by the outbound
+// adapter which knows the external base URL.
+type Repository struct {
+	ID            int64
+	ProjectID     int64
+	ProjectKey    string
+	Name          string
+	DefaultBranch string
+	DiskPath      string
+	CloneURL      string
+	CreatedAt     time.Time
+}
+
+type RepoRepository interface {
+	List(ctx context.Context, projectID int64, projectKey string) ([]Repository, error)
+	GetByName(ctx context.Context, projectID int64, projectKey, name string) (Repository, error)
+	GetByProjectKeyAndName(ctx context.Context, projectKey, name string) (Repository, error)
+	Create(ctx context.Context, projectID int64, projectKey, name, defaultBranch string) (Repository, error)
+	// AbsPath resolves a repo's on-disk absolute path for git operations.
+	AbsPath(diskPath string) string
+}
+
+// --- git browsing (outbound) ---
+
+// TreeEntry/BlobResult/CommitInfo/BranchInfo mirror shared/git browse types
+// but stay presentation-free (no json tags) per hexagonal DTO rules.
+type (
+	TreeEntry  = gitrepo.TreeEntry
+	BlobResult = gitrepo.BlobResult
+	CommitInfo = gitrepo.CommitInfo
+	BranchInfo = gitrepo.BranchInfo
+)
+
+// GitBrowser is the outbound port for reading repository content.
+// The repos outbound adapter implements it by delegating to shared/git.
+type GitBrowser interface {
+	ListTree(absPath, ref, dirPath string) ([]TreeEntry, error)
+	ReadBlob(absPath, ref, filePath string) (BlobResult, error)
+	ListCommits(absPath, ref string, limit int) ([]CommitInfo, error)
+	ListBranches(absPath string) ([]BranchInfo, error)
+	// NotFound reports whether err means "ref/path not found" for 404 mapping.
+	NotFound(err error) bool
 }
 
 type Pool struct {

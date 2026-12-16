@@ -1,41 +1,46 @@
 package store
 
-import "time"
+import (
+	"time"
 
-type WorkItemType string
-
-const (
-	TypeFeature   WorkItemType = "Feature"
-	TypeUserStory WorkItemType = "UserStory"
-	TypeBug       WorkItemType = "Bug"
-	TypeSupport   WorkItemType = "Support"
+	domainboards "github.com/starleapstudio/ai-devops/internal/api/boards/domain"
 )
 
-func ValidType(t string) bool {
-	switch WorkItemType(t) {
-	case TypeFeature, TypeUserStory, TypeBug, TypeSupport:
-		return true
-	default:
-		return false
-	}
-}
-
-type WorkItemState string
-
-const (
-	StateNew      WorkItemState = "New"
-	StateActive   WorkItemState = "Active"
-	StateResolved WorkItemState = "Resolved"
-	StateClosed   WorkItemState = "Closed"
+// Domain type re-exports: outbound returns domain types, never redefines them.
+type (
+	WorkItemType  = domainboards.WorkItemType
+	WorkItemState = domainboards.WorkItemState
+	WorkItem      = domainboards.WorkItem
 )
 
-func ValidState(s string) bool {
-	switch WorkItemState(s) {
-	case StateNew, StateActive, StateResolved, StateClosed:
-		return true
-	default:
-		return false
-	}
+const (
+	TypeFeature   = domainboards.TypeFeature
+	TypeUserStory = domainboards.TypeUserStory
+	TypeBug       = domainboards.TypeBug
+	TypeSupport   = domainboards.TypeSupport
+	StateNew      = domainboards.StateNew
+	StateActive   = domainboards.StateActive
+	StateResolved = domainboards.StateResolved
+	StateClosed   = domainboards.StateClosed
+)
+
+var (
+	ValidType  = domainboards.ValidType
+	ValidState = domainboards.ValidState
+)
+
+// PatchWorkItem is the historical wire format kept for compatibility:
+// **int64 distinguishes omit / clear / set. The port-level BoardPatch carries
+// the same semantics with *int64 + ClearX bools; toStorePatch converts.
+type PatchWorkItem struct {
+	Type        *string
+	Title       *string
+	Description *string
+	State       *string
+	AssigneeID  **int64 // nil=omit, &nil=clear, &id=set
+	IterationID **int64
+	VersionID   **int64
+	Priority    *int
 }
 
 type Iteration struct {
@@ -50,25 +55,6 @@ type Version struct {
 	ID        int64  `json:"id"`
 	ProjectID int64  `json:"projectId"`
 	Name      string `json:"name"`
-}
-
-type WorkItem struct {
-	ID           int64         `json:"id"`
-	ProjectID    int64         `json:"projectId"`
-	Type         WorkItemType  `json:"type"`
-	Title        string        `json:"title"`
-	Description  string        `json:"description"`
-	State        WorkItemState `json:"state"`
-	AssigneeID   *int64        `json:"assigneeId,omitempty"`
-	AssigneeName string        `json:"assigneeName,omitempty"`
-	IterationID  *int64        `json:"iterationId,omitempty"`
-	IterationName string       `json:"iterationName,omitempty"`
-	VersionID    *int64        `json:"versionId,omitempty"`
-	VersionName  string        `json:"versionName,omitempty"`
-	Priority     int           `json:"priority"`
-	CreatedBy    int64         `json:"createdBy"`
-	CreatedAt    time.Time     `json:"createdAt"`
-	UpdatedAt    time.Time     `json:"updatedAt"`
 }
 
 type WorkItemLink struct {

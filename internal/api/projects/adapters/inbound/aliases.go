@@ -1,23 +1,30 @@
 package projects
 
 import (
-	"github.com/starleapstudio/ai-devops/internal/api/projects/adapters/outbound"
+	domainprojects "github.com/starleapstudio/ai-devops/internal/api/projects/domain"
+	projapp "github.com/starleapstudio/ai-devops/internal/api/projects/application"
 )
 
+// Re-export domain types so other inbound adapters can reference them without
+// importing the outbound store. The Store type is intentionally NOT exposed:
+// handlers must depend on the application service only.
 type (
-	Project = store.Project
-	Member  = store.Member
-	Role    = store.Role
-	Store   = store.Store
+	Project = domainprojects.Project
+	Member  = domainprojects.Member
+	Role    = domainprojects.Role
 )
 
 const (
-	RoleAdmin     = store.RoleAdmin
-	RoleDeveloper = store.RoleDeveloper
-	RoleReader    = store.RoleReader
+	RoleAdmin     = domainprojects.RoleAdmin
+	RoleDeveloper = domainprojects.RoleDeveloper
+	RoleReader    = domainprojects.RoleReader
 )
 
 var (
-	NewStore  = store.NewStore
-	ValidRole = store.ValidRole
+	ValidRole = domainprojects.ValidRole
+	CanRead   = domainprojects.CanRead
+	CanWrite  = domainprojects.CanWrite
+
+	// NewService re-exports the application service constructor for wiring.
+	NewService = projapp.NewProjectsService
 )

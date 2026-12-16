@@ -14,21 +14,51 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/starleapstudio/ai-devops/internal/api/auth/adapters/inbound"
-	"github.com/starleapstudio/ai-devops/internal/api/projects/adapters/inbound"
-	"github.com/starleapstudio/ai-devops/internal/api/repos/adapters/inbound"
+	domainauth "github.com/starleapstudio/ai-devops/internal/api/auth/domain"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
+	domainprojects "github.com/starleapstudio/ai-devops/internal/api/projects/domain"
 )
+
+// GitAuth authenticates Basic credentials for git smart HTTP: PAT users (with
+// scopes) plus a fallback hook for agent read-only tokens. Interfaces are
+// defined here (the consumer side) per dependency-inversion rules.
+type GitAuth interface {
+	// AuthenticateGitToken returns the user + PAT scopes for a plaintext token.
+	AuthenticateGitToken(ctx context.Context, plaintext string) (domainauth.User, domainauth.PAT, error)
+}
+
+// ProjectAccess resolves the caller's role in a project for git authorization.
+type ProjectAccess interface {
+	// RoleInProject returns ErrNotFound when the project is missing and
+	// ErrForbidden when the user is not a member.
+	RoleInProject(ctx context.Context, projectKey string, userID int64) (domainprojects.Role, error)
+}
+
+// RepoLookup resolves repository on-disk location for git operations.
+type RepoLookup interface {
+	RepoAbsPath(ctx context.Context, projectKey, repoName string) (absPath string, err error)
+}
 
 // AgentTokenChecker validates Agent tokens for read-only clone during jobs.
 type AgentTokenChecker interface {
 	ValidAgentToken(ctx context.Context, plaintext string) bool
 }
 
+// Role permissions are pure domain rules.
+var (
+	canRead  = domainprojects.CanRead
+	canWrite = domainprojects.CanWrite
+)
+
+// scope helpers live in the auth domain.
+func scopeAllowsRead(scopes []string) bool  { return domainauth.ScopeAllowsRead(scopes) }
+func scopeAllowsWrite(scopes []string) bool { return domainauth.ScopeAllowsWrite(scopes) }
+
 // Handler serves Git Smart HTTP at /git/{projectKey}/{repo}.git/*
 type Handler struct {
-	Auth     *auth.Store
-	Projects *projects.Store
-	Repos     *repos.Store
+	Auth     GitAuth
+	Projects ProjectAccess
+	Repos    RepoLookup
 	Agents   AgentTokenChecker
 }
 
@@ -40,64 +70,59 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	needWrite := isWriteService(r)
-	_, _, role, err := h.authenticate(r, projectKey, needWrite)
+	role, err := h.authenticate(r, projectKey, needWrite)
 	if err != nil {
 		w.Header().Set("WWW-Authenticate", `Basic realm="AI DevOps Git"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	repo, err := h.Repos.GetByProjectKeyAndName(r.Context(), projectKey, repoName)
+	abs, err := h.Repos.RepoAbsPath(r.Context(), projectKey, repoName)
 	if err != nil {
 		http.Error(w, "repository not found", http.StatusNotFound)
 		return
 	}
-	if needWrite && !repos.CanWrite(role) {
+	if needWrite && !canWrite(role) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	if !needWrite && !repos.CanRead(role) {
+	if !needWrite && !canRead(role) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 
-	abs := h.Repos.AbsPath(repo.DiskPath)
 	projectRoot := filepath.Dir(abs)
 	if err := runHTTPBackend(w, r, projectRoot, pathInfo); err != nil {
 		log.Printf("githttp %s/%s: %v", projectKey, repoName, err)
 	}
 }
 
-func (h *Handler) authenticate(r *http.Request, projectKey string, needWrite bool) (auth.User, auth.PAT, projects.Role, error) {
+func (h *Handler) authenticate(r *http.Request, projectKey string, needWrite bool) (domainprojects.Role, error) {
 	_, pass, ok := parseBasic(r)
 	if !ok || pass == "" {
-		return auth.User{}, auth.PAT{}, "", auth.ErrUnauthorized
+		return "", domain.ErrUnauthorized
 	}
-	u, pat, err := h.Auth.FindUserByPAT(r.Context(), auth.HashPAT(pass))
+	u, pat, err := h.Auth.AuthenticateGitToken(r.Context(), pass)
 	if err != nil {
 		// Agent token: read-only clone for pipeline jobs.
 		if !needWrite && h.Agents != nil && h.Agents.ValidAgentToken(r.Context(), pass) {
-			return auth.User{Username: "agent"}, auth.PAT{}, projects.RoleReader, nil
+			return domainprojects.RoleReader, nil
 		}
-		return auth.User{}, auth.PAT{}, "", auth.ErrUnauthorized
+		return "", domain.ErrUnauthorized
 	}
 	if needWrite {
-		if !repos.ScopeAllowsWrite(pat.Scopes) {
-			return auth.User{}, auth.PAT{}, "", auth.ErrForbidden
+		if !scopeAllowsWrite(pat.Scopes) {
+			return "", domain.ErrForbidden
 		}
-	} else if !repos.ScopeAllowsRead(pat.Scopes) {
-		return auth.User{}, auth.PAT{}, "", auth.ErrForbidden
+	} else if !scopeAllowsRead(pat.Scopes) {
+		return "", domain.ErrForbidden
 	}
 
-	p, err := h.Projects.GetByKey(r.Context(), projectKey)
+	role, err := h.Projects.RoleInProject(r.Context(), projectKey, u.ID)
 	if err != nil {
-		return auth.User{}, auth.PAT{}, "", err
+		return "", domain.ErrForbidden
 	}
-	role, err := h.Projects.RoleOf(r.Context(), p.ID, u.ID)
-	if err != nil {
-		return auth.User{}, auth.PAT{}, "", auth.ErrForbidden
-	}
-	return u, pat, role, nil
+	return role, nil
 }
 
 func parseBasic(r *http.Request) (username, password string, ok bool) {
@@ -280,5 +305,5 @@ func indexByte(b []byte, c byte) int {
 	return -1
 }
 
-// silence unused errors import when building older go - keep for clarity
+// silence unused import when legacy build tags are used
 var _ = errors.New

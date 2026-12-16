@@ -1,0 +1,206 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
+	projapp "github.com/starleapstudio/ai-devops/internal/api/projects/application"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/fakes"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/ports"
+)
+
+type fakeRepos struct {
+	repos  map[string]ports.Repository // key: projectKey/name
+	next   int64
+	absCfg string
+}
+
+func newFakeRepos() *fakeRepos { return &fakeRepos{repos: map[string]ports.Repository{}} }
+
+func (f *fakeRepos) List(_ context.Context, projectID int64, projectKey string) ([]ports.Repository, error) {
+	var out []ports.Repository
+	for _, r := range f.repos {
+		if r.ProjectID == projectID {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRepos) GetByName(_ context.Context, projectID int64, projectKey, name string) (ports.Repository, error) {
+	r, ok := f.repos[projectKey+"/"+name]
+	if !ok || r.ProjectID != projectID {
+		return ports.Repository{}, domain.ErrNotFound
+	}
+	return r, nil
+}
+
+func (f *fakeRepos) GetByProjectKeyAndName(_ context.Context, projectKey, name string) (ports.Repository, error) {
+	r, ok := f.repos[projectKey+"/"+name]
+	if !ok {
+		return ports.Repository{}, domain.ErrNotFound
+	}
+	return r, nil
+}
+
+func (f *fakeRepos) Create(_ context.Context, projectID int64, projectKey, name, defaultBranch string) (ports.Repository, error) {
+	key := projectKey + "/" + name
+	if _, ok := f.repos[key]; ok {
+		return ports.Repository{}, domain.ErrConflict
+	}
+	f.next++
+	r := ports.Repository{ID: f.next, ProjectID: projectID, ProjectKey: projectKey, Name: name, DefaultBranch: defaultBranch, DiskPath: key + ".git", CloneURL: "http://x/git/" + key + ".git"}
+	f.repos[key] = r
+	return r, nil
+}
+
+func (f *fakeRepos) AbsPath(diskPath string) string { return "/srv/git/" + diskPath }
+
+type fakeGit struct {
+	trees     map[string][]ports.TreeEntry
+	blobs     map[string]ports.BlobResult
+	commits   map[string][]ports.CommitInfo
+	branches  map[string][]ports.BranchInfo
+	notFoundF bool
+}
+
+func newFakeGit() *fakeGit {
+	return &fakeGit{
+		trees:    map[string][]ports.TreeEntry{},
+		blobs:    map[string]ports.BlobResult{},
+		commits:  map[string][]ports.CommitInfo{},
+		branches: map[string][]ports.BranchInfo{},
+	}
+}
+
+func (f *fakeGit) ListTree(absPath, ref, dirPath string) ([]ports.TreeEntry, error) {
+	t, ok := f.trees[absPath+ref+dirPath]
+	if !ok {
+		return nil, errors.New("not found: " + dirPath)
+	}
+	return t, nil
+}
+
+func (f *fakeGit) ReadBlob(absPath, ref, filePath string) (ports.BlobResult, error) {
+	b, ok := f.blobs[absPath+ref+filePath]
+	if !ok {
+		return ports.BlobResult{}, errors.New("not found: " + filePath)
+	}
+	return b, nil
+}
+
+func (f *fakeGit) ListCommits(absPath, ref string, limit int) ([]ports.CommitInfo, error) {
+	return f.commits[absPath+ref], nil
+}
+
+func (f *fakeGit) ListBranches(absPath string) ([]ports.BranchInfo, error) {
+	return f.branches[absPath], nil
+}
+
+func (f *fakeGit) NotFound(err error) bool { return err != nil && err.Error()[:9] == "not found" }
+
+func newRepoTestService(t *testing.T) (*ReposService, *fakeRepos, *fakeGit) {
+	t.Helper()
+	prepo := fakes.NewFakeProjects()
+	ps := projapp.NewProjectsService(prepo)
+	if _, err := ps.Create(context.Background(), 1, "demo", "Demo", ""); err != nil {
+		t.Fatal(err)
+	}
+	fr, fg := newFakeRepos(), newFakeGit()
+	return NewReposService(fr, fg, ps), fr, fg
+}
+
+func TestReposService_CRUD(t *testing.T) {
+	svc, fr, _ := newRepoTestService(t)
+
+	r, err := svc.Create(context.Background(), "demo", 1, "api", "main")
+	if err != nil || r.Name != "api" {
+		t.Fatal(err, r)
+	}
+	list, err := svc.List(context.Background(), "demo", 1)
+	if err != nil || len(list) != 1 {
+		t.Fatal(err, list)
+	}
+	got, err := svc.GetByName(context.Background(), "demo", 1, "api")
+	if err != nil || got.ID != r.ID {
+		t.Fatal(err, got)
+	}
+	byKey, err := svc.GetByProjectKeyAndName(context.Background(), "demo", "api")
+	if err != nil || byKey.ID != r.ID {
+		t.Fatal(err, byKey)
+	}
+	if _, err := svc.Create(context.Background(), "demo", 1, "api", "main"); err != domain.ErrConflict {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(context.Background(), "demo", 1, "  ", "main"); err != domain.ErrInvalidInput {
+		t.Fatal(err)
+	}
+	_ = fr
+}
+
+func TestReposService_Browsing(t *testing.T) {
+	svc, fr, fg := newRepoTestService(t)
+
+	r, err := svc.Create(context.Background(), "demo", 1, "api", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs := fr.AbsPath(r.DiskPath)
+	fg.trees[abs+"main"] = []ports.TreeEntry{{Name: "a.go", Type: "blob"}}
+	fg.blobs[abs+"maina.go"] = ports.BlobResult{Content: "hello"}
+	fg.commits[abs+"main"] = []ports.CommitInfo{{SHA: "abc1234", Message: "init"}}
+	fg.branches[abs] = []ports.BranchInfo{{Name: "main"}}
+
+	// default ref resolution: empty ref -> repo default branch
+	entries, ref, err := svc.Tree(context.Background(), "demo", 1, "api", "", "")
+	if err != nil || ref != "main" || len(entries) != 1 {
+		t.Fatal(err, ref, entries)
+	}
+	blob, ref, err := svc.Blob(context.Background(), "demo", 1, "api", "", "a.go")
+	if err != nil || ref != "main" || blob.Content != "hello" {
+		t.Fatal(err, ref, blob)
+	}
+	commits, ref, err := svc.Commits(context.Background(), "demo", 1, "api", "", 10)
+	if err != nil || ref != "main" || len(commits) != 1 {
+		t.Fatal(err, ref, commits)
+	}
+	brs, err := svc.Branches(context.Background(), "demo", 1, "api")
+	if err != nil || len(brs) != 1 {
+		t.Fatal(err, brs)
+	}
+
+	// missing path maps to ErrNotFound (404)
+	if _, _, err := svc.Tree(context.Background(), "demo", 1, "api", "main", "missing/"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.Blob(context.Background(), "demo", 1, "api", "main", "missing.go"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func TestReposService_AuthErrors(t *testing.T) {
+	svc, _, _ := newRepoTestService(t)
+	if _, err := svc.List(context.Background(), "missing", 1); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(context.Background(), "missing", 1, "x", "main"); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetByName(context.Background(), "missing", 1, "x"); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+	// reader cannot create
+	prepo := fakes.NewFakeProjects()
+	ps := projapp.NewProjectsService(prepo)
+	p, _ := ps.Create(context.Background(), 1, "demo", "Demo", "")
+	prepo.Members[p.ID][2] = "reader"
+	svc2 := NewReposService(newFakeRepos(), newFakeGit(), ps)
+	if _, err := svc2.Create(context.Background(), "demo", 2, "x", "main"); err != domain.ErrForbidden {
+		t.Fatal(err)
+	}
+	if _, _, err := svc2.Tree(context.Background(), "missing", 2, "x", "", ""); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+}
