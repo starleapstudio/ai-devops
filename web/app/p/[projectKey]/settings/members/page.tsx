@@ -74,6 +74,8 @@ export default function SettingsMembersPage() {
         {" · "}
         <Link href={`/p/${projectKey}/settings/agents`}>Agent 池</Link>
         {" · "}
+        <Link href={`/p/${projectKey}/settings/secrets`}>Secrets</Link>
+        {" · "}
         <Link href={`/p/${projectKey}/settings/repos`}>仓库权限</Link>
       </Typography.Paragraph>
       <Space style={{ marginBottom: 16 }}>

@@ -49,15 +49,15 @@ func (s *ReposService) CreatePull(ctx context.Context, projectKey string, userID
 	if err := s.requirePRs(); err != nil {
 		return interfaces.PullRequest{}, err
 	}
-	p, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
+	repo, err := s.RequireRepoAccess(ctx, projectKey, repoName, userID, true)
+	if err != nil {
+		return interfaces.PullRequest{}, err
+	}
+	p, err := s.Projects.GetForUser(ctx, projectKey, userID)
 	if err != nil {
 		return interfaces.PullRequest{}, err
 	}
 	title, source, target, err = domainrepos.NormalizeCreatePR(title, source, target)
-	if err != nil {
-		return interfaces.PullRequest{}, err
-	}
-	repo, err := s.Repos.GetByName(ctx, p.ID, p.Key, repoName)
 	if err != nil {
 		return interfaces.PullRequest{}, err
 	}
@@ -89,11 +89,11 @@ func (s *ReposService) CreatePull(ctx context.Context, projectKey string, userID
 }
 
 func (s *ReposService) UpdatePull(ctx context.Context, projectKey string, userID int64, repoName string, number int, title, description *string, assigneeIDs *[]int64) (interfaces.PullRequest, error) {
-	p, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
+	repo, err := s.RequireRepoAccess(ctx, projectKey, repoName, userID, true)
 	if err != nil {
 		return interfaces.PullRequest{}, err
 	}
-	repo, err := s.Repos.GetByName(ctx, p.ID, p.Key, repoName)
+	p, err := s.Projects.GetForUser(ctx, projectKey, userID)
 	if err != nil {
 		return interfaces.PullRequest{}, err
 	}
@@ -125,11 +125,7 @@ func (s *ReposService) UpdatePull(ctx context.Context, projectKey string, userID
 }
 
 func (s *ReposService) AbandonPull(ctx context.Context, projectKey string, userID int64, repoName string, number int) (interfaces.PullRequest, error) {
-	p, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
-	if err != nil {
-		return interfaces.PullRequest{}, err
-	}
-	repo, err := s.Repos.GetByName(ctx, p.ID, p.Key, repoName)
+	repo, err := s.RequireRepoAccess(ctx, projectKey, repoName, userID, true)
 	if err != nil {
 		return interfaces.PullRequest{}, err
 	}
@@ -144,15 +140,11 @@ func (s *ReposService) AbandonPull(ctx context.Context, projectKey string, userI
 }
 
 func (s *ReposService) AddReview(ctx context.Context, projectKey string, userID int64, repoName string, number int, state, body string) (interfaces.PullRequestReview, error) {
-	_, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
+	repo, err := s.RequireRepoAccess(ctx, projectKey, repoName, userID, true)
 	if err != nil {
 		return interfaces.PullRequestReview{}, err
 	}
 	state, err = domainrepos.NormalizeReviewState(state)
-	if err != nil {
-		return interfaces.PullRequestReview{}, err
-	}
-	repo, err := s.GetByName(ctx, projectKey, userID, repoName)
 	if err != nil {
 		return interfaces.PullRequestReview{}, err
 	}
@@ -194,7 +186,7 @@ func (s *ReposService) ListPullLinks(ctx context.Context, projectKey string, use
 	if err != nil {
 		return nil, err
 	}
-	repo, err := s.Repos.GetByName(ctx, p.ID, p.Key, repoName)
+	repo, err := s.GetByName(ctx, projectKey, userID, repoName)
 	if err != nil {
 		return nil, err
 	}
@@ -206,11 +198,11 @@ func (s *ReposService) ListPullLinks(ctx context.Context, projectKey string, use
 
 // MergePull performs rebase + fast-forward merge (frozen strategy).
 func (s *ReposService) MergePull(ctx context.Context, projectKey string, userID int64, repoName string, number int) (interfaces.PullRequest, error) {
-	p, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
+	repo, err := s.RequireRepoAccess(ctx, projectKey, repoName, userID, true)
 	if err != nil {
 		return interfaces.PullRequest{}, err
 	}
-	repo, err := s.Repos.GetByName(ctx, p.ID, p.Key, repoName)
+	p, err := s.Projects.GetForUser(ctx, projectKey, userID)
 	if err != nil {
 		return interfaces.PullRequest{}, err
 	}

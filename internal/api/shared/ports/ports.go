@@ -30,6 +30,14 @@ type SessionIssuer interface {
 	ParseRequest(r Request) (int64, error)
 }
 
+// SecretCipher encrypts project secret values at rest.
+type SecretCipher interface {
+	Encrypt(plaintext []byte) ([]byte, error)
+	Decrypt(blob []byte) ([]byte, error)
+	EncryptString(s string) ([]byte, error)
+	DecryptString(blob []byte) (string, error)
+}
+
 // Minimal HTTP abstractions so application/domain tests need not import net/http.
 type ResponseWriter interface {
 	Header() Header
@@ -78,6 +86,15 @@ type ProjectRepository interface {
 	FindUserIDByUsername(ctx context.Context, username string) (int64, error)
 	// FindUserIDByUsernameOrEmail supports add-member by login (username or email).
 	FindUserIDByUsernameOrEmail(ctx context.Context, login string) (int64, error)
+}
+
+// SecretRepository persists encrypted project secrets.
+type SecretRepository interface {
+	ListSecrets(ctx context.Context, projectID int64) ([]domainprojects.SecretMeta, error)
+	UpsertSecret(ctx context.Context, projectID int64, name string, valueEnc []byte) (domainprojects.SecretMeta, error)
+	DeleteSecret(ctx context.Context, projectID int64, name string) error
+	// ListSecretCiphertexts returns name → ciphertext for decrypt at inject/redact.
+	ListSecretCiphertexts(ctx context.Context, projectID int64) (map[string][]byte, error)
 }
 
 type BoardRepository interface {
@@ -190,6 +207,7 @@ type Pipeline struct {
 
 type Run struct {
 	ID           int64
+	ProjectID    int64 // set on GetRunUnscoped / when known; 0 if unset
 	PipelineID   int64
 	PipelineName string
 	Status       string
@@ -269,6 +287,20 @@ type RepoRepository interface {
 	Create(ctx context.Context, projectID int64, projectKey, name, defaultBranch string) (Repository, error)
 	// AbsPath resolves a repo's on-disk absolute path for git operations.
 	AbsPath(diskPath string) string
+	// Repo permission overrides (user-level).
+	GetRepoPermission(ctx context.Context, repoID, userID int64) (level string, ok bool, err error)
+	ListRepoPermissions(ctx context.Context, repoID int64) ([]RepoPermission, error)
+	SetRepoPermission(ctx context.Context, repoID, userID int64, level string) error
+	DeleteRepoPermission(ctx context.Context, repoID, userID int64) error
+}
+
+// RepoPermission is a per-user ACL override on a repository.
+type RepoPermission struct {
+	RepoID      int64
+	UserID      int64
+	Username    string
+	DisplayName string
+	Level       string
 }
 
 // --- pull requests ---

@@ -92,6 +92,8 @@ export default function SettingsAgentsPage() {
         {" · "}
         <Link href={`/p/${projectKey}/settings/members`}>成员</Link>
         {" · "}
+        <Link href={`/p/${projectKey}/settings/secrets`}>Secrets</Link>
+        {" · "}
         <Link href={`/p/${projectKey}/settings/repos`}>仓库权限</Link>
       </Typography.Paragraph>
       <Alert

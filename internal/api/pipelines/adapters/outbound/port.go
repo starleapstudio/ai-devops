@@ -130,7 +130,7 @@ func (s *Store) GetRun(ctx context.Context, projectID, runID int64) (interfaces.
 
 // GetRunUnscoped implements the port (agent ownership verification).
 func (s *Store) GetRunUnscoped(ctx context.Context, runID int64) (interfaces.Run, error) {
-	r, _, err := s.getRunByID(ctx, runID)
+	r, projectID, err := s.getRunByID(ctx, runID)
 	if err != nil {
 		return interfaces.Run{}, err
 	}
@@ -139,7 +139,9 @@ func (s *Store) GetRunUnscoped(ctx context.Context, runID int64) (interfaces.Run
 		return interfaces.Run{}, err
 	}
 	r.Steps = steps
-	return toPortRun(r), nil
+	out := toPortRun(r)
+	out.ProjectID = projectID
+	return out, nil
 }
 
 // ListArtifacts implements the port.

@@ -43,6 +43,7 @@ services:
       GIT_DATA_DIR: /data/git
       ARTIFACT_DATA_DIR: /data/artifacts
       SESSION_SECRET: ${SESSION_SECRET:-dev-only-change-me}
+      SECRETS_KEY: ${SECRETS_KEY:-dev-only-secrets-key-change-me}
       ARTIFACT_TTL_DAYS: ${ARTIFACT_TTL_DAYS:-14}
       AGENT_HEARTBEAT_TIMEOUT_SEC: ${AGENT_HEARTBEAT_TIMEOUT_SEC:-90}
     volumes:

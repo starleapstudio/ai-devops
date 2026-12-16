@@ -49,3 +49,27 @@ func TestSessionManager(t *testing.T) {
 		t.Fatal("expected unauthorized")
 	}
 }
+
+func TestSecretBox(t *testing.T) {
+	if _, err := NewSecretBox(""); err == nil {
+		t.Fatal("empty key")
+	}
+	box, err := NewSecretBox("dev-secrets-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct, err := box.EncryptString("hello-secret")
+	if err != nil || len(ct) < 12 {
+		t.Fatal(err, len(ct))
+	}
+	pt, err := box.DecryptString(ct)
+	if err != nil || pt != "hello-secret" {
+		t.Fatal(err, pt)
+	}
+	if _, err := box.Decrypt([]byte("short")); err == nil {
+		t.Fatal("short ciphertext")
+	}
+	if KeyFingerprint("dev-secrets-key") == "" {
+		t.Fatal("fingerprint")
+	}
+}
