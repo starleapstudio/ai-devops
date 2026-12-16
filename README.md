@@ -2,7 +2,7 @@
 
 自托管、中文优先的研发协作平台（Boards · Repos · Pipelines），面向小团队（≤100 用户 · ≤10 项目 · 每项目 ≤100 仓库）。
 
-本仓库为 **Phase 0 脚手架**：monorepo 目录、Docker Compose、MariaDB 迁移与前后端可编译空壳。业务能力（Auth / Git / Boards / 管道）将按实现规划分阶段接入。
+自托管研发协作平台（Boards · Repos · Pipelines · PR）。Phase 0 主旅程已落地；Phase 1 起补齐 PR rebase+FF、push 触发、SSH 等。
 
 设计与规划见 Project 文档（非本仓）：`mvp-design.md` · `mvp-implementation.md` · `mvp-ux.md`。
 
@@ -100,6 +100,13 @@ export SESSION_SECRET=dev-only-change-me
 - Agent：`register` / 长轮询 `poll` / 日志 / 步骤完成 / 产物上传；Git clone 可用 Agent token（只读）
 - Web：管道列表/定义/运行日志与产物；项目设置 → Agent 池（注册令牌 + 安装引导）
 - 安装：[`docs/agent-install.md`](docs/agent-install.md)（Compose 默认**不含** agent）
+
+**pr-rebase-ff（Phase 1）**
+
+- `GET|POST .../repos/{repo}/pulls`（`filter=mine_created|mine_assigned|active|completed|abandoned`）
+- `GET|PATCH .../pulls/{number}` · `POST .../abandon` · `POST .../merge`（**仅**变基+快进）
+- `POST|GET .../reviews` · `GET .../diff` · `GET .../links`（描述中 `#编号` → 工作项关联，不改状态）
+- Web：PR 列表五态 Tab、创建、详情（审阅 / 变基并快进合并 / 放弃）
 
 会话：HttpOnly Cookie（JWT，`aidevops_session`）。PAT：`Authorization: Bearer aidp_…` 或 Git Basic 密码。
 

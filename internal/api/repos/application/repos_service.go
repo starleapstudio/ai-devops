@@ -13,14 +13,28 @@ import (
 // Browsing (tree/blob/commits/branches) goes through the GitBrowser outbound
 // port; repository CRUD goes through RepoRepository. All role checks are
 // business rules that live here, not in the HTTP adapter.
+// PR lifecycle uses PullRequestRepository + GitMerger (optional until wired).
 type ReposService struct {
 	Repos    interfaces.RepoRepository
+	PRs      interfaces.PullRequestRepository
 	Git      interfaces.GitBrowser
+	Merge    interfaces.GitMerger
 	Projects *projapp.ProjectsService
 }
 
 func NewReposService(repos interfaces.RepoRepository, git interfaces.GitBrowser, projects *projapp.ProjectsService) *ReposService {
-	return &ReposService{Repos: repos, Git: git, Projects: projects}
+	svc := &ReposService{Repos: repos, Git: git, Projects: projects}
+	if pr, ok := repos.(interfaces.PullRequestRepository); ok {
+		svc.PRs = pr
+	}
+	return svc
+}
+
+// WithPulls wires PR persistence and merge ports (used by cmd/api and tests).
+func (s *ReposService) WithPulls(prs interfaces.PullRequestRepository, merge interfaces.GitMerger) *ReposService {
+	s.PRs = prs
+	s.Merge = merge
+	return s
 }
 
 func (s *ReposService) List(ctx context.Context, projectKey string, userID int64) ([]interfaces.Repository, error) {

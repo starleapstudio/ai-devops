@@ -44,8 +44,16 @@ make cover   # 核心包逐个 ≥80%（scripts/check-coverage.sh）
 
 后续阶段：旧 UT 必须通过；`make cover` 保持 ≥80%；新功能落在对应业务模块的 domain/application。
 
+## Pull Requests（repos 模块）
+
+- Domain：`repos/domain/pr.go`（状态 / 筛选 / 审阅 / 合并冲突错误）
+- Application：`repos/application/pulls_service.go`（创建、筛选、审阅、放弃、rebase+FF）
+- Outbound：`adapters/outbound/pr_store.go` + `gitstore/merger.go` → `shared/git/merge.go`
+- 合并策略冻结：仅变基 + 快进；冲突 → HTTP 409
+
 ## 已知过渡
 
 - Agent 六边形未铺开（worker 客户端，协议在 `cmd/agent`）
 - SQL Store / githttp / git browse 未进 cover 门槛
 - `shared/ports` 仍集中声明跨模块端口（可按模块再拆）
+- PR 检查状态 / push 触发管道仍属后续 Phase 1 项

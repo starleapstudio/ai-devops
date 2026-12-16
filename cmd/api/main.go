@@ -73,6 +73,7 @@ func main() {
 	pipeRepo := pipestore.NewStore(sqlDB, cfg.ArtifactDataDir, cfg.GitDataDir)
 	repoRepo := repostore.NewStore(sqlDB, cfg.GitDataDir, cfg.AppBaseURL)
 	gitBrowser := gitstore.NewBrowser()
+	gitMerger := gitstore.NewMerger()
 	agentRepo := agentstore.NewStore(sqlDB)
 
 	// --- crypto adapters ---
@@ -85,7 +86,7 @@ func main() {
 	projSvc := projapp.NewProjectsService(projRepo)
 	boardSvc := boardapp.NewBoardsService(boardRepo, projSvc)
 	pipeSvc := pipeapp.NewPipelinesService(pipeRepo, projSvc, cfg.AppBaseURL)
-	repoSvc := repoapp.NewReposService(repoRepo, gitBrowser, projSvc)
+	repoSvc := repoapp.NewReposService(repoRepo, gitBrowser, projSvc).WithPulls(repoRepo, gitMerger)
 	agentSvc := agentapp.NewAgentsService(agentRepo, pipeRepo, projSvc, cfg.AppBaseURL, tokenHasher)
 	agentSvc.PollWait = 25 * time.Second
 
