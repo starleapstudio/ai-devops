@@ -31,7 +31,7 @@ type ListFilter struct {
 	NoVersion   bool
 }
 
-func (s *Store) ListWorkItems(ctx context.Context, projectID int64, f ListFilter) ([]WorkItem, error) {
+func (s *Store) listWorkItems(ctx context.Context, projectID int64, f ListFilter) ([]WorkItem, error) {
 	q := `
 SELECT w.id, w.project_id, w.type, w.title, COALESCE(w.description,''), w.state,
        w.assignee_id, COALESCE(a.display_name,''), w.iteration_id, COALESCE(i.name,''),
@@ -90,7 +90,7 @@ WHERE w.project_id = ?`
 	return out, rows.Err()
 }
 
-func (s *Store) GetWorkItem(ctx context.Context, projectID, id int64) (WorkItem, error) {
+func (s *Store) getWorkItem(ctx context.Context, projectID, id int64) (WorkItem, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT w.id, w.project_id, w.type, w.title, COALESCE(w.description,''), w.state,
        w.assignee_id, COALESCE(a.display_name,''), w.iteration_id, COALESCE(i.name,''),
@@ -107,7 +107,7 @@ WHERE w.project_id = ? AND w.id = ?`, projectID, id)
 	return wi, err
 }
 
-func (s *Store) CreateWorkItem(ctx context.Context, projectID, createdBy int64, typ WorkItemType, title, description string, state WorkItemState, assigneeID, iterationID, versionID *int64, priority int) (WorkItem, error) {
+func (s *Store) createWorkItem(ctx context.Context, projectID, createdBy int64, typ WorkItemType, title, description string, state WorkItemState, assigneeID, iterationID, versionID *int64, priority int) (WorkItem, error) {
 	title = strings.TrimSpace(title)
 	if title == "" || !ValidType(string(typ)) {
 		return WorkItem{}, domain.ErrInvalidInput
@@ -132,27 +132,16 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 	if err != nil {
 		return WorkItem{}, err
 	}
-	wi, err := s.GetWorkItem(ctx, projectID, id)
+	wi, err := s.getWorkItem(ctx, projectID, id)
 	if err != nil {
 		return WorkItem{}, err
 	}
 	_ = s.SyncWorkItemRefs(ctx, projectID, wi.ID, wi.Description)
-	return s.GetWorkItem(ctx, projectID, id)
+	return s.getWorkItem(ctx, projectID, id)
 }
 
-type PatchWorkItem struct {
-	Type        *string
-	Title       *string
-	Description *string
-	State       *string
-	AssigneeID  **int64 // pointer to pointer: nil=omit, &nil=clear, &id=set
-	IterationID **int64
-	VersionID   **int64
-	Priority    *int
-}
-
-func (s *Store) UpdateWorkItem(ctx context.Context, projectID, id int64, p PatchWorkItem) (WorkItem, error) {
-	cur, err := s.GetWorkItem(ctx, projectID, id)
+func (s *Store) updateWorkItem(ctx context.Context, projectID, id int64, p PatchWorkItem) (WorkItem, error) {
+	cur, err := s.getWorkItem(ctx, projectID, id)
 	if err != nil {
 		return WorkItem{}, err
 	}
@@ -209,7 +198,7 @@ WHERE project_id=? AND id=?`,
 	if p.Description != nil {
 		_ = s.SyncWorkItemRefs(ctx, projectID, id, desc)
 	}
-	return s.GetWorkItem(ctx, projectID, id)
+	return s.getWorkItem(ctx, projectID, id)
 }
 
 func (s *Store) SyncWorkItemRefs(ctx context.Context, projectID, workItemID int64, text string) error {
@@ -237,8 +226,46 @@ ON DUPLICATE KEY UPDATE target_id = VALUES(target_id)`, workItemID, fmt.Sprintf(
 	return nil
 }
 
-func (s *Store) ListLinks(ctx context.Context, projectID, workItemID int64) ([]WorkItemLink, error) {
-	if _, err := s.GetWorkItem(ctx, projectID, workItemID); err != nil {
+// SyncHashLinks implements the port: re-syncs #123 work-item links from text.
+func (s *Store) SyncHashLinks(ctx context.Context, workItemID int64, ids []int64) error {
+	return s.SyncWorkItemRefs(ctx, 0, workItemID, hashIDsToText(ids))
+}
+
+func hashIDsToText(ids []int64) string {
+	out := ""
+	for _, id := range ids {
+		if out != "" {
+			out += " "
+		}
+		out += "#" + fmtInt(id)
+	}
+	return out
+}
+
+func fmtInt(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}
+
+func (s *Store) listLinks(ctx context.Context, projectID, workItemID int64) ([]WorkItemLink, error) {
+	if _, err := s.getWorkItem(ctx, projectID, workItemID); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
@@ -276,7 +303,7 @@ func (s *Store) ParseRefs(ctx context.Context, projectID int64, text string) ([]
 	ids := domainboards.ParseHashIDs(text)
 	var out []ParsedRef
 	for _, id := range ids {
-		wi, err := s.GetWorkItem(ctx, projectID, id)
+		wi, err := s.getWorkItem(ctx, projectID, id)
 		if err != nil {
 			continue
 		}
@@ -293,7 +320,7 @@ func (s *Store) ParseRefs(ctx context.Context, projectID int64, text string) ([]
 	return out, nil
 }
 
-func (s *Store) ListIterations(ctx context.Context, projectID int64) ([]Iteration, error) {
+func (s *Store) listIterations(ctx context.Context, projectID int64) ([]Iteration, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, project_id, name, start_date, end_date FROM iterations
 WHERE project_id = ? ORDER BY id DESC`, projectID)
@@ -324,7 +351,7 @@ WHERE project_id = ? ORDER BY id DESC`, projectID)
 	return out, rows.Err()
 }
 
-func (s *Store) CreateIteration(ctx context.Context, projectID int64, name string, start, end *string) (Iteration, error) {
+func (s *Store) createIteration(ctx context.Context, projectID int64, name string, start, end *string) (Iteration, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Iteration{}, domain.ErrInvalidInput
@@ -351,7 +378,7 @@ INSERT INTO iterations (project_id, name, start_date, end_date) VALUES (?, ?, ?,
 		return Iteration{}, err
 	}
 	id, _ := res.LastInsertId()
-	list, err := s.ListIterations(ctx, projectID)
+	list, err := s.listIterations(ctx, projectID)
 	if err != nil {
 		return Iteration{}, err
 	}
@@ -363,7 +390,7 @@ INSERT INTO iterations (project_id, name, start_date, end_date) VALUES (?, ?, ?,
 	return Iteration{ID: id, ProjectID: projectID, Name: name}, nil
 }
 
-func (s *Store) ListVersions(ctx context.Context, projectID int64) ([]Version, error) {
+func (s *Store) listVersions(ctx context.Context, projectID int64) ([]Version, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, project_id, name FROM versions WHERE project_id = ? ORDER BY id DESC`, projectID)
 	if err != nil {
@@ -384,7 +411,7 @@ SELECT id, project_id, name FROM versions WHERE project_id = ? ORDER BY id DESC`
 	return out, rows.Err()
 }
 
-func (s *Store) CreateVersion(ctx context.Context, projectID int64, name string) (Version, error) {
+func (s *Store) createVersion(ctx context.Context, projectID int64, name string) (Version, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Version{}, domain.ErrInvalidInput

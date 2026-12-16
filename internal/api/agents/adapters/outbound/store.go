@@ -49,7 +49,7 @@ type CreatedRegistrationToken struct {
 	Token string `json:"token"`
 }
 
-func (s *Store) EnsureDefaultPool(ctx context.Context) (Pool, error) {
+func (s *Store) ensureDefaultPool(ctx context.Context) (Pool, error) {
 	var p Pool
 	err := s.db.QueryRowContext(ctx, `SELECT id, name FROM agent_pools WHERE name='default'`).Scan(&p.ID, &p.Name)
 	if err == nil {
@@ -68,7 +68,7 @@ func (s *Store) EnsureDefaultPool(ctx context.Context) (Pool, error) {
 	return Pool{ID: id, Name: "default"}, nil
 }
 
-func (s *Store) CreateRegistrationToken(ctx context.Context, poolID int64, ttl time.Duration) (CreatedRegistrationToken, error) {
+func (s *Store) createRegistrationToken(ctx context.Context, poolID int64, ttl time.Duration) (CreatedRegistrationToken, error) {
 	plaintext, hash, prefix, err := NewAgentToken("reg_")
 	if err != nil {
 		return CreatedRegistrationToken{}, err
@@ -95,7 +95,7 @@ VALUES (?, ?, ?, ?)`, poolID, hash, prefix, expires)
 	}, nil
 }
 
-func (s *Store) ListAgents(ctx context.Context) ([]Agent, error) {
+func (s *Store) listAgents(ctx context.Context) ([]Agent, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, pool_id, name, labels, status, last_heartbeat_at, created_at
 FROM agents ORDER BY id DESC`)
@@ -117,7 +117,7 @@ FROM agents ORDER BY id DESC`)
 	return out, rows.Err()
 }
 
-func (s *Store) Register(ctx context.Context, regToken, name string, labels []string) (Agent, string, error) {
+func (s *Store) register(ctx context.Context, regToken, name string, labels []string) (Agent, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || regToken == "" {
 		return Agent{}, "", domain.ErrInvalidInput
@@ -178,18 +178,18 @@ VALUES (?, ?, ?, 'offline', ?, NULL)`, poolID, name, string(labelsJSON), agentHa
 	if err := tx.Commit(); err != nil {
 		return Agent{}, "", err
 	}
-	a, err := s.GetAgent(ctx, aid)
+	a, err := s.getAgent(ctx, aid)
 	return a, agentPlain, err
 }
 
-func (s *Store) GetAgent(ctx context.Context, id int64) (Agent, error) {
+func (s *Store) getAgent(ctx context.Context, id int64) (Agent, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, pool_id, name, labels, status, last_heartbeat_at, created_at
 FROM agents WHERE id=?`, id)
 	return scanAgent(row)
 }
 
-func (s *Store) FindByTokenHash(ctx context.Context, hash string) (Agent, error) {
+func (s *Store) findByTokenHash(ctx context.Context, hash string) (Agent, error) {
 	row := s.db.QueryRowContext(ctx, `
 SELECT id, pool_id, name, labels, status, last_heartbeat_at, created_at
 FROM agents WHERE token_hash=?`, hash)
@@ -200,7 +200,7 @@ FROM agents WHERE token_hash=?`, hash)
 	return a, err
 }
 
-func (s *Store) Heartbeat(ctx context.Context, agentID int64, status string) error {
+func (s *Store) heartbeat(ctx context.Context, agentID int64, status string) error {
 	if status != "online" && status != "busy" && status != "offline" {
 		status = "online"
 	}

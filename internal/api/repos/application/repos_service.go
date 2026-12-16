@@ -1,0 +1,109 @@
+package application
+
+import (
+	"context"
+	"strings"
+
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
+	projapp "github.com/starleapstudio/ai-devops/internal/api/projects/application"
+	interfaces "github.com/starleapstudio/ai-devops/internal/api/shared/ports"
+)
+
+// ReposService is the inbound application port implementation for repos.
+// Browsing (tree/blob/commits/branches) goes through the GitBrowser outbound
+// port; repository CRUD goes through RepoRepository. All role checks are
+// business rules that live here, not in the HTTP adapter.
+type ReposService struct {
+	Repos    interfaces.RepoRepository
+	Git      interfaces.GitBrowser
+	Projects *projapp.ProjectsService
+}
+
+func NewReposService(repos interfaces.RepoRepository, git interfaces.GitBrowser, projects *projapp.ProjectsService) *ReposService {
+	return &ReposService{Repos: repos, Git: git, Projects: projects}
+}
+
+func (s *ReposService) List(ctx context.Context, projectKey string, userID int64) ([]interfaces.Repository, error) {
+	p, err := s.Projects.GetForUser(ctx, projectKey, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.Repos.List(ctx, p.ID, p.Key)
+}
+
+func (s *ReposService) Create(ctx context.Context, projectKey string, userID int64, name, defaultBranch string) (interfaces.Repository, error) {
+	p, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
+	if err != nil {
+		return interfaces.Repository{}, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return interfaces.Repository{}, domain.ErrInvalidInput
+	}
+	return s.Repos.Create(ctx, p.ID, p.Key, name, defaultBranch)
+}
+
+func (s *ReposService) GetByName(ctx context.Context, projectKey string, userID int64, name string) (interfaces.Repository, error) {
+	p, err := s.Projects.GetForUser(ctx, projectKey, userID)
+	if err != nil {
+		return interfaces.Repository{}, err
+	}
+	return s.Repos.GetByName(ctx, p.ID, p.Key, name)
+}
+
+func (s *ReposService) Tree(ctx context.Context, projectKey string, userID int64, name, ref, path string) ([]interfaces.TreeEntry, string, error) {
+	repo, err := s.GetByName(ctx, projectKey, userID, name)
+	if err != nil {
+		return nil, "", err
+	}
+	ref = s.resolveRef(repo, ref)
+	entries, err := s.Git.ListTree(s.Repos.AbsPath(repo.DiskPath), ref, path)
+	if err != nil && s.Git.NotFound(err) {
+		return nil, "", domain.ErrNotFound.Wrap(err)
+	}
+	return entries, ref, err
+}
+
+func (s *ReposService) Blob(ctx context.Context, projectKey string, userID int64, name, ref, path string) (interfaces.BlobResult, string, error) {
+	repo, err := s.GetByName(ctx, projectKey, userID, name)
+	if err != nil {
+		return interfaces.BlobResult{}, "", err
+	}
+	ref = s.resolveRef(repo, ref)
+	blob, err := s.Git.ReadBlob(s.Repos.AbsPath(repo.DiskPath), ref, path)
+	if err != nil && s.Git.NotFound(err) {
+		return interfaces.BlobResult{}, "", domain.ErrNotFound.Wrap(err)
+	}
+	return blob, ref, err
+}
+
+func (s *ReposService) Commits(ctx context.Context, projectKey string, userID int64, name, ref string, limit int) ([]interfaces.CommitInfo, string, error) {
+	repo, err := s.GetByName(ctx, projectKey, userID, name)
+	if err != nil {
+		return nil, "", err
+	}
+	ref = s.resolveRef(repo, ref)
+	items, err := s.Git.ListCommits(s.Repos.AbsPath(repo.DiskPath), ref, limit)
+	return items, ref, err
+}
+
+func (s *ReposService) Branches(ctx context.Context, projectKey string, userID int64, name string) ([]interfaces.BranchInfo, error) {
+	repo, err := s.GetByName(ctx, projectKey, userID, name)
+	if err != nil {
+		return nil, err
+	}
+	return s.Git.ListBranches(s.Repos.AbsPath(repo.DiskPath))
+}
+
+func (s *ReposService) resolveRef(repo interfaces.Repository, ref string) string {
+	if ref == "" {
+		return repo.DefaultBranch
+	}
+	return ref
+}
+
+// CreateForProject is used by githttp pipeline flows needing an authless repo
+// lookup — not exposed over HTTP.
+func (s *ReposService) GetByProjectKeyAndName(ctx context.Context, projectKey, name string) (interfaces.Repository, error) {
+	return s.Repos.GetByProjectKeyAndName(ctx, projectKey, name)
+}

@@ -13,18 +13,32 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
-	"github.com/starleapstudio/ai-devops/internal/api/shared/crypto"
-	"github.com/starleapstudio/ai-devops/internal/api/auth/adapters/outbound/mysql"
 	agentcoord "github.com/starleapstudio/ai-devops/internal/api/agents/adapters/inbound"
-	application "github.com/starleapstudio/ai-devops/internal/api/auth/application"
+	agentstore "github.com/starleapstudio/ai-devops/internal/api/agents/adapters/outbound"
+	agentapp "github.com/starleapstudio/ai-devops/internal/api/agents/application"
 	"github.com/starleapstudio/ai-devops/internal/api/auth/adapters/inbound"
-	"github.com/starleapstudio/ai-devops/internal/api/boards/adapters/inbound"
+	mysql "github.com/starleapstudio/ai-devops/internal/api/auth/adapters/outbound/mysql"
+	application "github.com/starleapstudio/ai-devops/internal/api/auth/application"
+	domainauth "github.com/starleapstudio/ai-devops/internal/api/auth/domain"
+	boards "github.com/starleapstudio/ai-devops/internal/api/boards/adapters/inbound"
+	boardstore "github.com/starleapstudio/ai-devops/internal/api/boards/adapters/outbound"
+	boardapp "github.com/starleapstudio/ai-devops/internal/api/boards/application"
+	githttp "github.com/starleapstudio/ai-devops/internal/api/repos/adapters/inbound/githttp"
+	pipelines "github.com/starleapstudio/ai-devops/internal/api/pipelines/adapters/inbound"
+	pipestore "github.com/starleapstudio/ai-devops/internal/api/pipelines/adapters/outbound"
+	pipeapp "github.com/starleapstudio/ai-devops/internal/api/pipelines/application"
+	domainprojects "github.com/starleapstudio/ai-devops/internal/api/projects/domain"
+	projects "github.com/starleapstudio/ai-devops/internal/api/projects/adapters/inbound"
+	projstore "github.com/starleapstudio/ai-devops/internal/api/projects/adapters/outbound"
+	projapp "github.com/starleapstudio/ai-devops/internal/api/projects/application"
+	repos "github.com/starleapstudio/ai-devops/internal/api/repos/adapters/inbound"
+	repostore "github.com/starleapstudio/ai-devops/internal/api/repos/adapters/outbound"
+	"github.com/starleapstudio/ai-devops/internal/api/repos/adapters/outbound/gitstore"
+	repoapp "github.com/starleapstudio/ai-devops/internal/api/repos/application"
 	"github.com/starleapstudio/ai-devops/internal/api/shared/config"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/crypto"
 	"github.com/starleapstudio/ai-devops/internal/api/shared/db"
-	"github.com/starleapstudio/ai-devops/internal/api/repos/adapters/inbound/githttp"
-	"github.com/starleapstudio/ai-devops/internal/api/pipelines/adapters/inbound"
-	"github.com/starleapstudio/ai-devops/internal/api/projects/adapters/inbound"
-	"github.com/starleapstudio/ai-devops/internal/api/repos/adapters/inbound"
+	interfaces "github.com/starleapstudio/ai-devops/internal/api/shared/ports"
 )
 
 func main() {
@@ -51,34 +65,49 @@ func main() {
 	}
 
 	secureCookie := strings.HasPrefix(strings.ToLower(cfg.AppBaseURL), "https://")
-	authStore := auth.NewStore(sqlDB)
+
+	// --- outbound adapters (outermost layer; implement ports) ---
+	authUserRepo := mysql.NewUserRepository(sqlDB)
+	projRepo := projstore.NewStore(sqlDB)
+	boardRepo := boardstore.NewStore(sqlDB)
+	pipeRepo := pipestore.NewStore(sqlDB, cfg.ArtifactDataDir, cfg.GitDataDir)
+	repoRepo := repostore.NewStore(sqlDB, cfg.GitDataDir, cfg.AppBaseURL)
+	gitBrowser := gitstore.NewBrowser()
+	agentRepo := agentstore.NewStore(sqlDB)
+
+	// --- crypto adapters ---
+	passwordHasher := crypto.NewPasswordHasher()
+	tokenHasher := crypto.NewTokenHasher()
 	sessions := auth.NewSessionManager(cfg.SessionSecret, secureCookie)
-	authMW := &auth.Middleware{Store: authStore, Session: sessions}
-	authSvc := application.NewAuthService(
-		mysql.NewUserRepository(sqlDB),
-		crypto.NewPasswordHasher(),
-		crypto.NewTokenHasher(),
-	)
-	authH := &auth.Handlers{Store: authStore, Session: sessions, Auth: authSvc}
-	projectStore := projects.NewStore(sqlDB)
-	projectH := &projects.Handlers{Store: projectStore}
-	repoStore := repos.NewStore(sqlDB, cfg.GitDataDir, cfg.AppBaseURL)
-	repoH := &repos.Handlers{Repos: repoStore, Projects: projectStore}
-	boardsH := &boards.Handlers{Store: boards.NewStore(sqlDB), Projects: projectStore}
-	pipeStore := pipelines.NewStore(sqlDB, cfg.ArtifactDataDir, cfg.GitDataDir)
-	pipeH := &pipelines.Handlers{Store: pipeStore, Projects: projectStore}
-	agentStore := agentcoord.NewStore(sqlDB)
-	agentH := &agentcoord.Handlers{
-		Store:      agentStore,
-		Pipelines:  pipeStore,
-		Projects:   projectStore,
-		AppBaseURL: cfg.AppBaseURL,
-		PollWait:   25 * time.Second,
-	}
-	if _, err := agentStore.EnsureDefaultPool(ctx); err != nil {
+
+	// --- application services (depend on ports only) ---
+	authSvc := application.NewAuthService(authUserRepo, passwordHasher, tokenHasher)
+	projSvc := projapp.NewProjectsService(projRepo)
+	boardSvc := boardapp.NewBoardsService(boardRepo, projSvc)
+	pipeSvc := pipeapp.NewPipelinesService(pipeRepo, projSvc, cfg.AppBaseURL)
+	repoSvc := repoapp.NewReposService(repoRepo, gitBrowser, projSvc)
+	agentSvc := agentapp.NewAgentsService(agentRepo, pipeRepo, projSvc, cfg.AppBaseURL, tokenHasher)
+	agentSvc.PollWait = 25 * time.Second
+
+	if _, err := agentSvc.EnsureDefaultPool(ctx); err != nil {
 		log.Printf("ensure default agent pool: %v", err)
 	}
-	gitH := &githttp.Handler{Auth: authStore, Projects: projectStore, Repos: repoStore, Agents: agentH}
+
+	// --- inbound adapters (depend on application services only) ---
+	authMW := &auth.Middleware{Auth: authSvc, Session: sessions}
+	authH := &auth.Handlers{Auth: authSvc, Session: sessions}
+	projectH := &projects.Handlers{Svc: projSvc}
+	boardH := &boards.Handlers{Svc: boardSvc}
+	repoH := &repos.Handlers{Svc: repoSvc}
+	pipeH := &pipelines.Handlers{Svc: pipeSvc}
+	agentH := &agentcoord.Handlers{Svc: agentSvc, TokenHash: tokenHasher.Hash}
+
+	gitH := &githttp.Handler{
+		Auth:     gitAuthAdapter{svc: authSvc},
+		Projects: projectAccessAdapter{repo: projRepo},
+		Repos:    repoPathAdapter{repo: repoRepo},
+		Agents:   agentH,
+	}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -101,7 +130,7 @@ func main() {
 			authH.Routes(v1, authMW)
 			projectH.Routes(v1, authMW)
 			repoH.Routes(v1, authMW)
-			boardsH.Routes(v1, authMW)
+			boardH.Routes(v1, authMW)
 			pipeH.Routes(v1, authMW)
 			agentH.UIRoutes(v1, authMW)
 		})
@@ -133,4 +162,35 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
+}
+
+// --- small adapters satisfying githttp's consumer-defined ports ---
+
+// gitAuthAdapter adapts AuthService (AuthenticatePAT) to githttp.GitAuth.
+type gitAuthAdapter struct{ svc *application.AuthService }
+
+func (a gitAuthAdapter) AuthenticateGitToken(ctx context.Context, plaintext string) (domainauth.User, domainauth.PAT, error) {
+	return a.svc.AuthenticatePAT(ctx, plaintext)
+}
+
+// projectAccessAdapter adapts ProjectRepository to githttp.ProjectAccess.
+type projectAccessAdapter struct{ repo interfaces.ProjectRepository }
+
+func (a projectAccessAdapter) RoleInProject(ctx context.Context, projectKey string, userID int64) (domainprojects.Role, error) {
+	p, err := a.repo.GetByKey(ctx, projectKey)
+	if err != nil {
+		return "", err
+	}
+	return a.repo.RoleOf(ctx, p.ID, userID)
+}
+
+// repoPathAdapter adapts RepoRepository to githttp.RepoLookup.
+type repoPathAdapter struct{ repo interfaces.RepoRepository }
+
+func (a repoPathAdapter) RepoAbsPath(ctx context.Context, projectKey, repoName string) (string, error) {
+	repo, err := a.repo.GetByProjectKeyAndName(ctx, projectKey, repoName)
+	if err != nil {
+		return "", err
+	}
+	return a.repo.AbsPath(repo.DiskPath), nil
 }

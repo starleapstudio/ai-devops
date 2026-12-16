@@ -30,10 +30,10 @@ func TestProjectReaderForbidden(t *testing.T) {
 	if _, err := bs.PatchWorkItem(context.Background(), "demo", 1, wi.ID, interfaces.BoardPatch{State: &bad}); err != domain.ErrInvalidInput {
 		t.Fatal(err)
 	}
-	if err := ps.AddMember(context.Background(), "demo", 1, "missing", "developer"); err != domain.ErrNotFound {
+	if _, err := ps.AddMember(context.Background(), "demo", 1, "missing", "developer"); err != domain.ErrNotFound {
 		t.Fatal(err)
 	}
-	if err := ps.AddMember(context.Background(), "demo", 1, "alice", "owner"); err != domain.ErrInvalidInput {
+	if _, err := ps.AddMember(context.Background(), "demo", 1, "alice", "owner"); err != domain.ErrInvalidInput {
 		t.Fatal(err)
 	}
 	if _, err := bs.GetWorkItem(context.Background(), "missing", 1, 1); err != domain.ErrNotFound {

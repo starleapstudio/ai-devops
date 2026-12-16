@@ -1,37 +1,32 @@
 package store
 
-import "time"
+import (
+	"time"
 
-type Role string
-
-const (
-	RoleAdmin     Role = "admin"
-	RoleDeveloper Role = "developer"
-	RoleReader    Role = "reader"
+	domainprojects "github.com/starleapstudio/ai-devops/internal/api/projects/domain"
 )
 
-func ValidRole(r string) bool {
-	switch Role(r) {
-	case RoleAdmin, RoleDeveloper, RoleReader:
-		return true
-	default:
-		return false
-	}
-}
+// Role and related symbols are re-exports of the domain package: the outbound
+// adapter returns domain types, it does not redefine them.
+type (
+	Role    = domainprojects.Role
+	Project = domainprojects.Project
+	Member  = domainprojects.Member
+)
 
-type Project struct {
-	ID          int64     `json:"id"`
-	Key         string    `json:"key"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"createdAt"`
-	MyRole      Role      `json:"myRole,omitempty"`
-}
+const (
+	RoleAdmin     = domainprojects.RoleAdmin
+	RoleDeveloper = domainprojects.RoleDeveloper
+	RoleReader    = domainprojects.RoleReader
+)
 
-type Member struct {
-	UserID      int64  `json:"userId"`
-	Username    string `json:"username"`
-	DisplayName string `json:"displayName"`
-	Email       string `json:"email"`
-	Role        Role   `json:"role"`
+var ValidRole = domainprojects.ValidRole
+
+// projectModel is the DB row model (persisted columns only).
+type projectModel struct {
+	ID          int64
+	Key         string
+	Name        string
+	Description string
+	CreatedAt   time.Time
 }

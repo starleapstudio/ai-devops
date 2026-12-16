@@ -1,17 +1,17 @@
 package repos
 
 import (
-	"github.com/starleapstudio/ai-devops/internal/api/projects/adapters/inbound"
+	domainprojects "github.com/starleapstudio/ai-devops/internal/api/projects/domain"
 )
 
 // CanRead: any project member.
-func CanRead(role projects.Role) bool {
-	return role == projects.RoleAdmin || role == projects.RoleDeveloper || role == projects.RoleReader
+func CanRead(role domainprojects.Role) bool {
+	return domainprojects.CanRead(role)
 }
 
 // CanWrite: admin or developer.
-func CanWrite(role projects.Role) bool {
-	return role == projects.RoleAdmin || role == projects.RoleDeveloper
+func CanWrite(role domainprojects.Role) bool {
+	return domainprojects.CanWrite(role)
 }
 
 func ScopeAllowsRead(scopes []string) bool {

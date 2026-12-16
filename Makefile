@@ -20,7 +20,7 @@ cover:
 	bash scripts/check-coverage.sh
 
 cover-report:
-	go test ./internal/api/domain/... ./internal/api/application/... ./internal/api/adapters/outbound/crypto/... ./pkg/httpx/... \
+	go test ./internal/api/... ./internal/agent/... ./pkg/... \
 		-coverprofile=coverage.out -covermode=atomic
 	go tool cover -func=coverage.out | tail -20
 

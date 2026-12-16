@@ -15,6 +15,8 @@ PACKAGES=(
   ./internal/api/boards/application
   ./internal/api/pipelines/application
   ./internal/api/projects/application
+  ./internal/api/repos/application
+  ./internal/api/agents/application
   ./internal/api/shared/crypto
   ./pkg/httpx
 )

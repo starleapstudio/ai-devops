@@ -9,6 +9,9 @@ import (
 	interfaces "github.com/starleapstudio/ai-devops/internal/api/shared/ports"
 )
 
+// BoardsService is the inbound application port implementation for boards.
+// It depends on the BoardRepository outbound port and the ProjectsService —
+// never on stores or HTTP types.
 type BoardsService struct {
 	Boards   interfaces.BoardRepository
 	Projects *projapp.ProjectsService
@@ -41,6 +44,9 @@ func (s *BoardsService) PatchWorkItem(ctx context.Context, projectKey string, us
 		return domainboards.WorkItem{}, err
 	}
 	if patch.State != nil && !domainboards.ValidState(*patch.State) {
+		return domainboards.WorkItem{}, domain.ErrInvalidInput
+	}
+	if patch.Type != nil && !domainboards.ValidType(*patch.Type) {
 		return domainboards.WorkItem{}, domain.ErrInvalidInput
 	}
 	wi, err := s.Boards.PatchWorkItem(ctx, p.ID, id, patch)
@@ -87,4 +93,39 @@ func (s *BoardsService) CreateIteration(ctx context.Context, projectKey string, 
 		return interfaces.Iteration{}, err
 	}
 	return s.Boards.CreateIteration(ctx, p.ID, name)
+}
+
+func (s *BoardsService) ListIterations(ctx context.Context, projectKey string, userID int64) ([]interfaces.Iteration, error) {
+	p, err := s.Projects.GetForUser(ctx, projectKey, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.Boards.ListIterations(ctx, p.ID)
+}
+
+func (s *BoardsService) ListVersions(ctx context.Context, projectKey string, userID int64) ([]interfaces.Version, error) {
+	p, err := s.Projects.GetForUser(ctx, projectKey, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.Boards.ListVersions(ctx, p.ID)
+}
+
+func (s *BoardsService) CreateVersion(ctx context.Context, projectKey string, userID int64, name string) (interfaces.Version, error) {
+	p, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
+	if err != nil {
+		return interfaces.Version{}, err
+	}
+	return s.Boards.CreateVersion(ctx, p.ID, name)
+}
+
+func (s *BoardsService) ListLinks(ctx context.Context, projectKey string, userID, workItemID int64) ([]interfaces.WorkItemLink, error) {
+	p, err := s.Projects.GetForUser(ctx, projectKey, userID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.Boards.GetWorkItem(ctx, p.ID, workItemID); err != nil {
+		return nil, err
+	}
+	return s.Boards.ListLinks(ctx, workItemID)
 }

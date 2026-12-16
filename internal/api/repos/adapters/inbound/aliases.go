@@ -1,12 +1,10 @@
 package repos
 
 import (
-	"github.com/starleapstudio/ai-devops/internal/api/repos/adapters/outbound"
+	reposapp "github.com/starleapstudio/ai-devops/internal/api/repos/application"
 )
 
-type (
-	Store      = store.Store
-	Repository = store.Repository
-)
-
-var NewStore = store.NewStore
+// NewService re-exports the application service constructor for wiring.
+// The outbound Store is intentionally NOT exposed: inbound adapters depend on
+// the application service, not on stores.
+var NewService = reposapp.NewReposService

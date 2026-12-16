@@ -32,17 +32,40 @@ func TestProjectsService(t *testing.T) {
 	if _, err := ps.RequireAdmin(context.Background(), "demo", 2); err != domain.ErrForbidden {
 		t.Fatal(err)
 	}
-	if err := ps.AddMember(context.Background(), "demo", 9, "alice", "developer"); err != nil {
+	if _, err := ps.Update(context.Background(), "demo", 2, strp("n"), nil); err != domain.ErrForbidden {
 		t.Fatal(err)
+	}
+	if _, err := ps.Update(context.Background(), "demo", 9, strp(" "), nil); err != domain.ErrInvalidInput {
+		t.Fatal(err)
+	}
+	upd, err := ps.Update(context.Background(), "demo", 9, strp("Demo2"), nil)
+	if err != nil || upd.Name != "Demo2" || upd.MyRole != domainprojects.RoleAdmin {
+		t.Fatal(err, upd)
+	}
+	if err := ps.UpdateMemberRole(context.Background(), "demo", 2, 1, "developer"); err != domain.ErrForbidden {
+		t.Fatal(err)
+	}
+	if err := ps.UpdateMemberRole(context.Background(), "demo", 9, 1, "developer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ps.RemoveMember(context.Background(), "demo", 2, 1); err != domain.ErrForbidden {
+		t.Fatal(err)
+	}
+	if err := ps.RemoveMember(context.Background(), "demo", 9, 1); err != nil {
+		t.Fatal(err)
+	}
+	m, err := ps.AddMember(context.Background(), "demo", 9, "alice", "developer")
+	if err != nil || m.UserID != 1 || m.Role != domainprojects.RoleDeveloper {
+		t.Fatal(err, m)
 	}
 	mems, err := ps.ListMembers(context.Background(), "demo", 9)
 	if err != nil || len(mems) == 0 {
 		t.Fatal(err)
 	}
-	if err := ps.AddMember(context.Background(), "demo", 9, "missing", "developer"); err != domain.ErrNotFound {
+	if _, err := ps.AddMember(context.Background(), "demo", 9, "missing", "developer"); err != domain.ErrNotFound {
 		t.Fatal(err)
 	}
-	if err := ps.AddMember(context.Background(), "demo", 9, "alice", "owner"); err != domain.ErrInvalidInput {
+	if _, err := ps.AddMember(context.Background(), "demo", 9, "alice", "owner"); err != domain.ErrInvalidInput {
 		t.Fatal(err)
 	}
 	if _, err := ps.RequireRole(context.Background(), "missing", 9, true); err != domain.ErrNotFound {
@@ -58,3 +81,5 @@ func TestProjectsService(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func strp(s string) *string { return &s }
