@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 
+	domainpipe "github.com/starleapstudio/ai-devops/internal/api/pipelines/domain"
 	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	interfaces "github.com/starleapstudio/ai-devops/internal/api/shared/ports"
 )
@@ -48,6 +49,61 @@ func (s *Store) CreateManualRun(ctx context.Context, projectID, pipelineID int64
 		return interfaces.Run{}, err
 	}
 	return toPortRun(res.Run), nil
+}
+
+// CreateTriggeredRun implements the port.
+func (s *Store) CreateTriggeredRun(ctx context.Context, projectID, pipelineID int64, trigger, branch, commitSHA string) (interfaces.Run, error) {
+	res, err := s.createTriggeredRun(ctx, projectID, pipelineID, trigger, branch, commitSHA)
+	if err != nil {
+		return interfaces.Run{}, err
+	}
+	return toPortRun(res.Run), nil
+}
+
+// ReadPipelineYAML implements the port.
+func (s *Store) ReadPipelineYAML(ctx context.Context, projectID, pipelineID int64, branch string) ([]byte, error) {
+	p, err := s.getPipeline(ctx, projectID, pipelineID)
+	if err != nil {
+		return nil, err
+	}
+	if branch == "" {
+		branch = p.DefaultBranch
+	}
+	_, diskPath, _, err := s.repoDisk(ctx, p.RepoID)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := s.readYAML(diskPath, branch, p.YAMLPath)
+	if err != nil || len(raw) == 0 {
+		return []byte(domainpipe.DefaultPipelineYAML), nil
+	}
+	return raw, nil
+}
+
+// ListPipelinesByRepo implements the port.
+func (s *Store) ListPipelinesByRepo(ctx context.Context, projectID, repoID int64) ([]interfaces.Pipeline, error) {
+	list, err := s.listPipelinesByRepo(ctx, projectID, repoID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]interfaces.Pipeline, 0, len(list))
+	for _, p := range list {
+		out = append(out, toPortPipeline(p))
+	}
+	return out, nil
+}
+
+// ListRunsByCommit implements the port.
+func (s *Store) ListRunsByCommit(ctx context.Context, projectID, repoID int64, commitSHA string) ([]interfaces.Run, error) {
+	list, err := s.listRunsByCommit(ctx, projectID, repoID, commitSHA)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]interfaces.Run, 0, len(list))
+	for _, r := range list {
+		out = append(out, toPortRun(r))
+	}
+	return out, nil
 }
 
 // ListRuns implements the port.

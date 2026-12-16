@@ -199,6 +199,13 @@ func (f *fakeMerge) BranchExists(_ string, branch string) (bool, error) {
 	return f.branches[branch], nil
 }
 
+func (f *fakeMerge) TipSHA(_ string, branch string) (string, error) {
+	if !f.branches[branch] {
+		return "", domain.ErrNotFound
+	}
+	return f.tip, nil
+}
+
 func (f *fakeMerge) UnifiedDiff(_, _, _ string) (string, error) { return f.diff, nil }
 
 func (f *fakeMerge) RebaseAndFastForward(_, _, _ string) (string, error) {
@@ -440,6 +447,35 @@ func TestPulls_MissingTargetBranch(t *testing.T) {
 	if _, err := svc.CreatePull(context.Background(), "demo", 1, "api", "t", "", "feature", "main", nil); err != domain.ErrInvalidInput {
 		t.Fatal(err)
 	}
+}
+
+func TestPulls_Checks(t *testing.T) {
+	svc, _, _, fm := newPullTestService(t)
+	pr, err := svc.CreatePull(context.Background(), "demo", 1, "api", "t", "", "feature", "main", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, sha, err := svc.PullChecks(context.Background(), "demo", 1, "api", pr.Number)
+	if err != nil || sha != "" || len(runs) != 0 {
+		// no Checks wired → empty
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake := &fakeChecks{runs: []ports.Run{{ID: 7, PipelineName: "hello", Status: "succeeded", CommitSHA: fm.tip}}}
+	svc.WithChecks(fake)
+	runs, sha, err = svc.PullChecks(context.Background(), "demo", 1, "api", pr.Number)
+	if err != nil || sha != fm.tip || len(runs) != 1 {
+		t.Fatal(err, sha, runs)
+	}
+}
+
+type fakeChecks struct {
+	runs []ports.Run
+}
+
+func (f *fakeChecks) ChecksForCommit(_ context.Context, _ string, _, _ int64, _ string) ([]ports.Run, error) {
+	return f.runs, nil
 }
 
 func TestPulls_AbandonActive(t *testing.T) {

@@ -101,12 +101,14 @@ export SESSION_SECRET=dev-only-change-me
 - Web：管道列表/定义/运行日志与产物；项目设置 → Agent 池（注册令牌 + 安装引导）
 - 安装：[`docs/agent-install.md`](docs/agent-install.md)（Compose 默认**不含** agent）
 
-**pr-rebase-ff（Phase 1）**
+**pr-rebase-ff / push 触发（Phase 1）**
 
 - `GET|POST .../repos/{repo}/pulls`（`filter=mine_created|mine_assigned|active|completed|abandoned`）
 - `GET|PATCH .../pulls/{number}` · `POST .../abandon` · `POST .../merge`（**仅**变基+快进）
-- `POST|GET .../reviews` · `GET .../diff` · `GET .../links`（描述中 `#编号` → 工作项关联，不改状态）
-- Web：PR 列表五态 Tab、创建、详情（审阅 / 变基并快进合并 / 放弃）
+- `POST|GET .../reviews` · `GET .../diff` · `GET .../checks` · `GET .../links`
+- Git push 后按 `pipeline.yml` 的 `on.push.branches` 入队 run（`trigger=push`）；PR「检查」展示源分支 tip 上的管道运行
+- SSH：`GET|POST|DELETE /api/v1/me/ssh-keys`（公钥 CRUD + 指纹；SSH 传输层/sshd 仍待部署）
+- Web：PR 列表/详情；用户设置 SSH 公钥
 
 会话：HttpOnly Cookie（JWT，`aidevops_session`）。PAT：`Authorization: Bearer aidp_…` 或 Git Basic 密码。
 

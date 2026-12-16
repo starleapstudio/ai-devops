@@ -51,6 +51,21 @@ func toWireCreatedPAT(p domainauth.CreatedPAT) CreatedPAT {
 	return CreatedPAT{PAT: toWirePAT(p.PAT), Token: p.Token}
 }
 
+// SSHKey is the HTTP wire DTO for a stored SSH public key.
+type SSHKey struct {
+	ID          int64     `json:"id"`
+	Title       string    `json:"title"`
+	PublicKey   string    `json:"publicKey"`
+	Fingerprint string    `json:"fingerprint"`
+	CreatedAt   time.Time `json:"createdAt"`
+}
+
+func toWireSSHKey(k domainauth.SSHKey) SSHKey {
+	return SSHKey{
+		ID: k.ID, Title: k.Title, PublicKey: k.PublicKey, Fingerprint: k.Fingerprint, CreatedAt: k.CreatedAt,
+	}
+}
+
 func toWireUsers(items []domainauth.User) []User {
 	out := make([]User, 0, len(items))
 	for _, u := range items {

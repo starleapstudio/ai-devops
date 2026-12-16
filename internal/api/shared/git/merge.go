@@ -86,8 +86,21 @@ func RebaseAndFastForward(bareAbsPath, source, target string) (mergeTip string, 
 
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command("git", append([]string{"-C", cloneDir}, args...)...)
+		// CI / bare servers often have no global user.*; rebase may rewrite commits.
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=AI DevOps",
+			"GIT_AUTHOR_EMAIL=noreply@ai-devops.local",
+			"GIT_COMMITTER_NAME=AI DevOps",
+			"GIT_COMMITTER_EMAIL=noreply@ai-devops.local",
+		)
 		out, err := cmd.CombinedOutput()
 		return string(out), err
+	}
+	if _, err := run("config", "user.name", "AI DevOps"); err != nil {
+		return "", fmt.Errorf("git config user.name: %w", err)
+	}
+	if _, err := run("config", "user.email", "noreply@ai-devops.local"); err != nil {
+		return "", fmt.Errorf("git config user.email: %w", err)
 	}
 
 	if out, err := run("checkout", "-B", source, "origin/"+source); err != nil {

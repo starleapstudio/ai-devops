@@ -59,6 +59,9 @@ type UserRepository interface {
 	GetPAT(ctx context.Context, userID, id int64) (domainauth.PAT, error)
 	DeletePAT(ctx context.Context, userID, id int64) error
 	FindUserByPAT(ctx context.Context, tokenHash string) (domainauth.User, domainauth.PAT, error)
+	ListSSHKeys(ctx context.Context, userID int64) ([]domainauth.SSHKey, error)
+	CreateSSHKey(ctx context.Context, userID int64, title, publicKey, fingerprint string) (domainauth.SSHKey, error)
+	DeleteSSHKey(ctx context.Context, userID, id int64) error
 }
 
 type ProjectRepository interface {
@@ -148,10 +151,17 @@ type (
 
 type PipelineRepository interface {
 	ListPipelines(ctx context.Context, projectID int64) ([]Pipeline, error)
+	ListPipelinesByRepo(ctx context.Context, projectID, repoID int64) ([]Pipeline, error)
 	GetPipeline(ctx context.Context, projectID, id int64) (Pipeline, error)
 	CreatePipeline(ctx context.Context, projectID, repoID int64, name, yamlPath, defaultBranch string) (Pipeline, error)
 	CreateManualRun(ctx context.Context, projectID, pipelineID int64, branch string) (Run, error)
+	// CreateTriggeredRun enqueues a run with an explicit trigger (push|pr|manual) and commit SHA.
+	CreateTriggeredRun(ctx context.Context, projectID, pipelineID int64, trigger, branch, commitSHA string) (Run, error)
+	// ReadPipelineYAML loads pipeline.yml (or configured path) at branch; empty → default template.
+	ReadPipelineYAML(ctx context.Context, projectID, pipelineID int64, branch string) ([]byte, error)
 	ListRuns(ctx context.Context, projectID int64, recent bool) ([]Run, error)
+	// ListRunsByCommit returns recent runs for a repo whose commit_sha matches (PR checks).
+	ListRunsByCommit(ctx context.Context, projectID, repoID int64, commitSHA string) ([]Run, error)
 	GetRun(ctx context.Context, projectID, runID int64) (Run, error)
 	// GetRunUnscoped fetches a run by ID without project scoping; used by the
 	// agent coordinator to verify which agent claimed a run.
@@ -336,10 +346,16 @@ type GitBrowser interface {
 // GitMerger is the outbound port for branch existence checks, diffs, and rebase+FF merge.
 type GitMerger interface {
 	BranchExists(absPath, branch string) (bool, error)
+	TipSHA(absPath, branch string) (string, error)
 	UnifiedDiff(absPath, source, target string) (string, error)
 	RebaseAndFastForward(absPath, source, target string) (mergeTip string, err error)
 	IsRebaseConflict(err error) bool
 	IsNotFound(err error) bool
+}
+
+// PipelineChecks is a narrow port used by repos PR checks (avoid full pipelines import cycle).
+type PipelineChecks interface {
+	ChecksForCommit(ctx context.Context, projectKey string, userID, repoID int64, commitSHA string) ([]Run, error)
 }
 
 type Pool struct {

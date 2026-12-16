@@ -19,6 +19,10 @@ func (Merger) BranchExists(absPath, branch string) (bool, error) {
 	return gitrepo.BranchExists(absPath, branch)
 }
 
+func (Merger) TipSHA(absPath, branch string) (string, error) {
+	return gitrepo.TipSHA(absPath, branch)
+}
+
 func (Merger) UnifiedDiff(absPath, source, target string) (string, error) {
 	return gitrepo.UnifiedDiff(absPath, source, target)
 }

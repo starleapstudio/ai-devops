@@ -53,12 +53,16 @@ func (f *FakePipes) GetPipeline(_ context.Context, projectID, id int64) (interfa
 
 func (f *FakePipes) CreatePipeline(_ context.Context, projectID, repoID int64, name, yamlPath, defaultBranch string) (interfaces.Pipeline, error) {
 	f.NextP++
-	p := interfaces.Pipeline{ID: f.NextP, ProjectID: projectID, RepoID: repoID, Name: name, YAMLPath: yamlPath, DefaultBranch: defaultBranch, YAMLPreview: "name: x"}
+	p := interfaces.Pipeline{ID: f.NextP, ProjectID: projectID, RepoID: repoID, Name: name, YAMLPath: yamlPath, DefaultBranch: defaultBranch}
 	f.Pipelines[p.ID] = p
 	return p, nil
 }
 
-func (f *FakePipes) CreateManualRun(_ context.Context, projectID, pipelineID int64, branch string) (interfaces.Run, error) {
+func (f *FakePipes) CreateManualRun(ctx context.Context, projectID, pipelineID int64, branch string) (interfaces.Run, error) {
+	return f.CreateTriggeredRun(ctx, projectID, pipelineID, "manual", branch, "abc1234deadbeef")
+}
+
+func (f *FakePipes) CreateTriggeredRun(_ context.Context, projectID, pipelineID int64, trigger, branch, commitSHA string) (interfaces.Run, error) {
 	p, ok := f.Pipelines[pipelineID]
 	if !ok || p.ProjectID != projectID {
 		return interfaces.Run{}, domain.ErrNotFound
@@ -66,8 +70,14 @@ func (f *FakePipes) CreateManualRun(_ context.Context, projectID, pipelineID int
 	if branch == "" {
 		branch = p.DefaultBranch
 	}
+	if commitSHA == "" {
+		commitSHA = "abc1234deadbeef"
+	}
+	if trigger == "" {
+		trigger = "manual"
+	}
 	f.NextR++
-	run := interfaces.Run{ID: f.NextR, PipelineID: pipelineID, PipelineName: p.Name, Status: "queued", Trigger: "manual", CommitSHA: "abc1234deadbeef", Branch: branch, CreatedAt: time.Now(),
+	run := interfaces.Run{ID: f.NextR, PipelineID: pipelineID, PipelineName: p.Name, Status: "queued", Trigger: trigger, CommitSHA: commitSHA, Branch: branch, CreatedAt: time.Now(),
 		Steps: []interfaces.Step{{ID: 1, RunID: f.NextR, StepIndex: 0, Name: "hello", Status: "pending"}},
 	}
 	f.Runs[run.ID] = run
@@ -75,6 +85,53 @@ func (f *FakePipes) CreateManualRun(_ context.Context, projectID, pipelineID int
 		Steps: []interfaces.FlatStep{{Index: 0, Name: "hello", Kind: "run", Script: "echo hi"}},
 	}
 	return run, nil
+}
+
+func (f *FakePipes) ReadPipelineYAML(_ context.Context, projectID, pipelineID int64, _ string) ([]byte, error) {
+	p, ok := f.Pipelines[pipelineID]
+	if !ok || p.ProjectID != projectID {
+		return nil, domain.ErrNotFound
+	}
+	if p.YAMLPreview != "" {
+		return []byte(p.YAMLPreview), nil
+	}
+	return []byte(`name: hello
+on:
+  manual: true
+  push:
+    branches: [main]
+agent:
+  labels: [linux]
+stages:
+  - name: build
+    steps:
+      - name: hello
+        run: echo hi
+`), nil
+}
+
+func (f *FakePipes) ListPipelinesByRepo(_ context.Context, projectID, repoID int64) ([]interfaces.Pipeline, error) {
+	var out []interfaces.Pipeline
+	for _, p := range f.Pipelines {
+		if p.ProjectID == projectID && p.RepoID == repoID {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func (f *FakePipes) ListRunsByCommit(_ context.Context, projectID, repoID int64, commitSHA string) ([]interfaces.Run, error) {
+	var out []interfaces.Run
+	for _, r := range f.Runs {
+		p, ok := f.Pipelines[r.PipelineID]
+		if !ok || p.ProjectID != projectID || p.RepoID != repoID {
+			continue
+		}
+		if r.CommitSHA == commitSHA {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 func (f *FakePipes) ListRuns(_ context.Context, projectID int64, _ bool) ([]interfaces.Run, error) {

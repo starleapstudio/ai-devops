@@ -19,6 +19,7 @@ type ReposService struct {
 	PRs      interfaces.PullRequestRepository
 	Git      interfaces.GitBrowser
 	Merge    interfaces.GitMerger
+	Checks   interfaces.PipelineChecks // optional; PR checks tab
 	Projects *projapp.ProjectsService
 }
 
@@ -34,6 +35,12 @@ func NewReposService(repos interfaces.RepoRepository, git interfaces.GitBrowser,
 func (s *ReposService) WithPulls(prs interfaces.PullRequestRepository, merge interfaces.GitMerger) *ReposService {
 	s.PRs = prs
 	s.Merge = merge
+	return s
+}
+
+// WithChecks wires pipeline check lookup for PR detail.
+func (s *ReposService) WithChecks(c interfaces.PipelineChecks) *ReposService {
+	s.Checks = c
 	return s
 }
 

@@ -248,3 +248,29 @@ func (s *ReposService) syncPRLinks(ctx context.Context, projectID, repoID int64,
 	ids := domainboards.ParseHashIDs(text)
 	return s.PRs.SyncPRWorkItemLinks(ctx, projectID, repoID, prNumber, ids)
 }
+
+// PullChecks returns pipeline runs for the PR source branch tip (simple check status).
+func (s *ReposService) PullChecks(ctx context.Context, projectKey string, userID int64, repoName string, number int) ([]interfaces.Run, string, error) {
+	if s.Checks == nil {
+		return []interfaces.Run{}, "", nil
+	}
+	repo, err := s.GetByName(ctx, projectKey, userID, repoName)
+	if err != nil {
+		return nil, "", err
+	}
+	pr, err := s.PRs.GetPR(ctx, repo.ID, number)
+	if err != nil {
+		return nil, "", err
+	}
+	sha := ""
+	if s.Merge != nil {
+		if tip, err := s.Merge.TipSHA(s.Repos.AbsPath(repo.DiskPath), pr.SourceBranch); err == nil {
+			sha = tip
+		}
+	}
+	if sha == "" {
+		return []interfaces.Run{}, "", nil
+	}
+	runs, err := s.Checks.ChecksForCommit(ctx, projectKey, userID, repo.ID, sha)
+	return runs, sha, err
+}

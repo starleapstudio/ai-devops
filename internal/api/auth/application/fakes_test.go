@@ -33,14 +33,17 @@ type fakeUsers struct {
 	byLogin map[string]int64
 	pats    map[int64]domainauth.PAT
 	patHash map[string]int64
+	ssh     map[int64]domainauth.SSHKey
 	next    int64
 	nextPAT int64
+	nextSSH int64
 }
 
 func newFakeUsers() *fakeUsers {
 	return &fakeUsers{
 		users: map[int64]domainauth.User{}, byLogin: map[string]int64{},
 		pats: map[int64]domainauth.PAT{}, patHash: map[string]int64{},
+		ssh: map[int64]domainauth.SSHKey{},
 	}
 }
 
@@ -151,5 +154,42 @@ func (f *fakeUsers) FindUserByPAT(_ context.Context, tokenHash string) (domainau
 		return u, p, nil
 	}
 	return domainauth.User{}, domainauth.PAT{}, domain.ErrNotFound
+}
+
+func (f *fakeUsers) ListSSHKeys(_ context.Context, userID int64) ([]domainauth.SSHKey, error) {
+	_ = userID
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []domainauth.SSHKey
+	for _, k := range f.ssh {
+		out = append(out, k)
+	}
+	return out, nil
+}
+
+func (f *fakeUsers) CreateSSHKey(_ context.Context, userID int64, title, publicKey, fingerprint string) (domainauth.SSHKey, error) {
+	_ = userID
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, k := range f.ssh {
+		if k.Fingerprint == fingerprint {
+			return domainauth.SSHKey{}, domain.ErrConflict
+		}
+	}
+	f.nextSSH++
+	k := domainauth.SSHKey{ID: f.nextSSH, Title: title, PublicKey: publicKey, Fingerprint: fingerprint, CreatedAt: time.Now()}
+	f.ssh[k.ID] = k
+	return k, nil
+}
+
+func (f *fakeUsers) DeleteSSHKey(_ context.Context, userID, id int64) error {
+	_ = userID
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.ssh[id]; !ok {
+		return domain.ErrNotFound
+	}
+	delete(f.ssh, id)
+	return nil
 }
 
