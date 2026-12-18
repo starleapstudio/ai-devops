@@ -48,7 +48,8 @@ func toStorePatch(p interfaces.BoardPatch) PatchWorkItem {
 
 // ListLinks implements the port; ownership is checked via GetWorkItem.
 func (s *Store) ListLinks(ctx context.Context, workItemID int64) ([]interfaces.WorkItemLink, error) {
-	links, err := s.listLinks(ctx, 0, workItemID)
+	// 应用层已按项目校验工作项归属；此处只按 work_item_id 取关联，避免误用 projectID=0 导致 404。
+	links, err := s.listLinks(ctx, workItemID)
 	if err != nil {
 		return nil, err
 	}

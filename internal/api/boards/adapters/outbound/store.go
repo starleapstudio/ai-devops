@@ -228,7 +228,15 @@ ON DUPLICATE KEY UPDATE target_id = VALUES(target_id)`, workItemID, fmt.Sprintf(
 
 // SyncHashLinks implements the port: re-syncs #123 work-item links from text.
 func (s *Store) SyncHashLinks(ctx context.Context, workItemID int64, ids []int64) error {
-	return s.SyncWorkItemRefs(ctx, 0, workItemID, hashIDsToText(ids))
+	var projectID int64
+	err := s.db.QueryRowContext(ctx, `SELECT project_id FROM work_items WHERE id = ?`, workItemID).Scan(&projectID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return s.SyncWorkItemRefs(ctx, projectID, workItemID, hashIDsToText(ids))
 }
 
 func hashIDsToText(ids []int64) string {
@@ -264,10 +272,7 @@ func fmtInt(n int64) string {
 	return string(buf[i:])
 }
 
-func (s *Store) listLinks(ctx context.Context, projectID, workItemID int64) ([]WorkItemLink, error) {
-	if _, err := s.getWorkItem(ctx, projectID, workItemID); err != nil {
-		return nil, err
-	}
+func (s *Store) listLinks(ctx context.Context, workItemID int64) ([]WorkItemLink, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT l.id, l.work_item_id, l.link_type, l.target_id, l.repo_id, l.created_at,
        COALESCE(w.title,'')
