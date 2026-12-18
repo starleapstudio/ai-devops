@@ -97,6 +97,11 @@ func (r *UserRepository) DeleteSSHKey(ctx context.Context, userID, id int64) err
 	return r.Store.DeleteSSHKey(ctx, userID, id)
 }
 
+func (r *UserRepository) FindUserBySSHFingerprint(ctx context.Context, fingerprint string) (domainauth.User, error) {
+	u, err := r.Store.FindUserBySSHFingerprint(ctx, fingerprint)
+	return toDomainUser(u), err
+}
+
 func toDomainUser(u auth.User) domainauth.User {
 	return domainauth.User{
 		ID: u.ID, Username: u.Username, Email: u.Email, DisplayName: u.DisplayName,

@@ -58,7 +58,7 @@ func (s *Store) AbsPath(diskPath string) string {
 func toPortRepo(r Repository) interfaces.Repository {
 	return interfaces.Repository{
 		ID: r.ID, ProjectID: r.ProjectID, ProjectKey: r.ProjectKey, Name: r.Name,
-		DefaultBranch: r.DefaultBranch, DiskPath: r.DiskPath, CloneURL: r.CloneURL, CreatedAt: r.CreatedAt,
+		DefaultBranch: r.DefaultBranch, DiskPath: r.DiskPath, CloneURL: r.CloneURL, SSHCloneURL: r.SSHCloneURL, CreatedAt: r.CreatedAt,
 	}
 }
 

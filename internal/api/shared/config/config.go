@@ -1,8 +1,10 @@
 package config
 
 import (
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 )
 
 // Config holds process configuration loaded from the environment.
@@ -17,11 +19,15 @@ type Config struct {
 	SecretsKey             string
 	ArtifactTTLDays        int
 	AgentHeartbeatTimeoutS int
+	SSHAddr                string
+	SSHHostKeyPath         string
+	SSHPublicHost          string
+	SSHPublicPort          int
 }
 
 // Load reads configuration from environment variables with sensible defaults.
 func Load() Config {
-	return Config{
+	cfg := Config{
 		HTTPAddr:               getenv("HTTP_ADDR", ":8080"),
 		AppBaseURL:             getenv("APP_BASE_URL", "http://127.0.0.1:8080"),
 		DBDSN:                  getenv("DB_DSN", "ai:ai@tcp(localhost:3306)/ai_devops?parseTime=true&loc=Local&charset=utf8mb4"),
@@ -32,7 +38,29 @@ func Load() Config {
 		SecretsKey:             getenv("SECRETS_KEY", "dev-only-secrets-key-change-me"),
 		ArtifactTTLDays:        getenvInt("ARTIFACT_TTL_DAYS", 14),
 		AgentHeartbeatTimeoutS: getenvInt("AGENT_HEARTBEAT_TIMEOUT_SEC", 90),
+		SSHAddr:                getenv("SSH_ADDR", ":2222"),
+		SSHHostKeyPath:         getenv("SSH_HOST_KEY_PATH", ""),
+		SSHPublicHost:          getenv("SSH_PUBLIC_HOST", ""),
+		SSHPublicPort:          getenvInt("SSH_PUBLIC_PORT", 2222),
 	}
+	if cfg.SSHPublicHost == "" {
+		cfg.SSHPublicHost = hostFromBaseURL(cfg.AppBaseURL)
+	}
+	return cfg
+}
+
+func hostFromBaseURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return "127.0.0.1"
+	}
+	return u.Hostname()
+}
+
+// SSHEnabled reports whether the Git SSH listener should start.
+func (c Config) SSHEnabled() bool {
+	v := strings.TrimSpace(strings.ToLower(c.SSHAddr))
+	return v != "" && v != "off" && v != "-" && v != "disabled"
 }
 
 func getenv(key, fallback string) string {

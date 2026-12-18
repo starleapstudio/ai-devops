@@ -305,3 +305,15 @@ func (s *Store) DeleteSSHKey(ctx context.Context, userID, id int64) error {
 	}
 	return nil
 }
+
+func (s *Store) FindUserBySSHFingerprint(ctx context.Context, fingerprint string) (User, error) {
+	var userID int64
+	err := s.db.QueryRowContext(ctx, `SELECT user_id FROM ssh_keys WHERE fingerprint = ?`, fingerprint).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, err
+	}
+	return s.GetUserByID(ctx, userID)
+}

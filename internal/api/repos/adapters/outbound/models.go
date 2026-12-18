@@ -13,5 +13,6 @@ type Repository struct {
 	DefaultBranch string    `json:"defaultBranch"`
 	DiskPath      string    `json:"diskPath"`
 	CloneURL      string    `json:"cloneUrl,omitempty"`
+	SSHCloneURL   string    `json:"sshCloneUrl,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 }

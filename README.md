@@ -35,7 +35,7 @@ docker compose up -d --build
 |------|------|
 | `caddy` | 入口 `:80`，路由 `/` → web，`/api` `/agent` `/git` → api |
 | `web` | Next.js |
-| `api` | Go API（启动时尝试执行 `schemas/sql` 迁移） |
+| `api` | Go API（启动时尝试执行 `schemas/sql` 迁移）；Git SSH 宿主机 `:2222` |
 | `db` | MariaDB 10.11（卷 `maria_data`） |
 
 数据卷：`git_data` · `artifact_data` · `maria_data`。
@@ -85,7 +85,8 @@ export SESSION_SECRET=dev-only-change-me
 
 - `GET|POST /api/v1/projects/{key}/repos` · `GET .../repos/{repo}`
 - `GET .../tree|blob|commits|branches`
-- Git Smart HTTP：`/git/{projectKey}/{repo}.git`（Basic：用户名任意 + PAT；需 `repo:read`/`repo:write` ∩ 项目角色）
+- Git Smart HTTP：`{APP_BASE_URL}/git/{projectKey}/{repo}.git`（Basic：用户名任意 + PAT；需 `repo:read`/`repo:write` ∩ 项目角色 ∩ 仓库覆盖）
+- Git SSH：`ssh://git@{host}:2222/{projectKey}/{repo}.git`（已登记公钥；ACL 与仓库权限一致）。步骤见 [`docs/git-ssh.md`](docs/git-ssh.md)
 
 **boards-crud**
 
@@ -109,10 +110,10 @@ export SESSION_SECRET=dev-only-change-me
 - Git push 后按 `pipeline.yml` 的 `on.push.branches` 入队 run（`trigger=push`）；PR「检查」展示源分支 tip 上的管道运行
 - Secrets：`GET|PUT|DELETE /api/v1/projects/{key}/secrets`（AES-GCM；Job `env` 注入；日志脱敏 `***`）
 - 仓库权限：`GET/PUT/DELETE .../repos/{repo}/permissions[/{userId}]` · `GET .../repo-permissions`（相对项目角色覆盖）
-- SSH：`GET|POST|DELETE /api/v1/me/ssh-keys`（公钥 CRUD + 指纹；SSH 传输层/sshd 仍待部署）
+- SSH：`GET|POST|DELETE /api/v1/me/ssh-keys`（公钥 CRUD + 指纹）；传输层 `git-upload-pack` / `git-receive-pack` 走 SSH `:2222`
 - Web：PR 列表/详情；项目设置 Secrets / 仓库权限；用户设置 SSH 公钥
 
-会话：HttpOnly Cookie（JWT，`aidevops_session`）。PAT：`Authorization: Bearer aidp_…` 或 Git Basic 密码。
+会话：HttpOnly Cookie（JWT，`aidevops_session`）。PAT：`Authorization: Bearer aidp_…` 或 Git Basic 密码。SSH：用户设置登记公钥后，`git` 用户登录。
 
 ### 前端
 

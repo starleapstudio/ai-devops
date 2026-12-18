@@ -21,4 +21,7 @@ func TestAuthErrorPaths(t *testing.T) {
 	if _, _, err := svc.AuthenticatePAT(context.Background(), "nope"); err != domain.ErrUnauthorized {
 		t.Fatal(err)
 	}
+	if _, err := svc.AuthenticateSSHFingerprint(context.Background(), " "); err != domain.ErrUnauthorized {
+		t.Fatal(err)
+	}
 }
