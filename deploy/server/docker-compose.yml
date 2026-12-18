@@ -1,6 +1,7 @@
 # AI DevOps — 生产部署栈（Docker Hub 公共镜像 + Caddy 8181 入口）
 # 服务器上：IMAGE_TAG=<tag> docker-compose up -d
-# 公共镜像任何人可拉取：docker pull xmcy0011/ai-devops-api:latest
+# 公共镜像任何人可拉取。分支/PR 用 <branch>-<sha7> 或 sha7；latest 仅 release。
+# docker pull xmcy0011/ai-devops-api:<branch>-<sha7>
 name: ai-devops
 
 services:
