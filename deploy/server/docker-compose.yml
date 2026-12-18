@@ -1,5 +1,6 @@
-# AI DevOps — 生产部署栈（腾讯云 CCR 镜像 + Caddy 8081 入口）
+# AI DevOps — 生产部署栈（GHCR 公共镜像 + Caddy 8181 入口）
 # 服务器上：IMAGE_TAG=<tag> docker-compose up -d
+# 公共镜像任何人可拉取：docker pull ghcr.io/starleapstudio/ai-devops-api:latest
 name: ai-devops
 
 services:
@@ -17,7 +18,7 @@ services:
     restart: unless-stopped
 
   web:
-    image: ${TCR_REGISTRY:-ccr.ccs.tencentyun.com}/${TCR_NAMESPACE:-starleapstudio}/ai-devops-web:${IMAGE_TAG:?set IMAGE_TAG}
+    image: ghcr.io/${GHCR_OWNER:-starleapstudio}/ai-devops-web:${IMAGE_TAG:?set IMAGE_TAG}
     environment:
       API_INTERNAL_URL: http://api:8080
       NEXT_PUBLIC_APP_NAME: AI DevOps
@@ -28,7 +29,7 @@ services:
     restart: unless-stopped
 
   api:
-    image: ${TCR_REGISTRY:-ccr.ccs.tencentyun.com}/${TCR_NAMESPACE:-starleapstudio}/ai-devops-api:${IMAGE_TAG:?set IMAGE_TAG}
+    image: ghcr.io/${GHCR_OWNER:-starleapstudio}/ai-devops-api:${IMAGE_TAG:?set IMAGE_TAG}
     environment:
       HTTP_ADDR: ":8080"
       APP_BASE_URL: ${APP_BASE_URL:-http://42.192.59.71:8181}
