@@ -41,11 +41,17 @@ services:
       SECRETS_KEY: ${SECRETS_KEY:-dev-only-secrets-key-change-me}
       ARTIFACT_TTL_DAYS: ${ARTIFACT_TTL_DAYS:-14}
       AGENT_HEARTBEAT_TIMEOUT_SEC: ${AGENT_HEARTBEAT_TIMEOUT_SEC:-90}
+      SSH_ADDR: ":2222"
+      SSH_HOST_KEY_PATH: /data/git/ssh_host_ed25519_key
+      SSH_PUBLIC_HOST: ${SSH_PUBLIC_HOST:-42.192.59.71}
+      SSH_PUBLIC_PORT: ${SSH_PORT:-2222}
     volumes:
       - git_data:/data/git
       - artifact_data:/data/artifacts
     expose:
       - "8080"
+    ports:
+      - "${SSH_PORT:-2222}:2222"
     depends_on:
       db:
         condition: service_healthy

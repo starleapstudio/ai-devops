@@ -70,6 +70,7 @@ type UserRepository interface {
 	ListSSHKeys(ctx context.Context, userID int64) ([]domainauth.SSHKey, error)
 	CreateSSHKey(ctx context.Context, userID int64, title, publicKey, fingerprint string) (domainauth.SSHKey, error)
 	DeleteSSHKey(ctx context.Context, userID, id int64) error
+	FindUserBySSHFingerprint(ctx context.Context, fingerprint string) (domainauth.User, error)
 }
 
 type ProjectRepository interface {
@@ -277,6 +278,7 @@ type Repository struct {
 	DefaultBranch string
 	DiskPath      string
 	CloneURL      string
+	SSHCloneURL   string
 	CreatedAt     time.Time
 }
 

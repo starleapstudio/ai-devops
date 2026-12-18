@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	domainauth "github.com/starleapstudio/ai-devops/internal/api/auth/domain"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 )
 
 type fakeHasher struct{}
@@ -28,22 +28,24 @@ func (t *fakeTokens) NewAgentToken(prefix string) (string, string, string, error
 }
 
 type fakeUsers struct {
-	mu      sync.Mutex
-	users   map[int64]domainauth.User
-	byLogin map[string]int64
-	pats    map[int64]domainauth.PAT
-	patHash map[string]int64
-	ssh     map[int64]domainauth.SSHKey
-	next    int64
-	nextPAT int64
-	nextSSH int64
+	mu       sync.Mutex
+	users    map[int64]domainauth.User
+	byLogin  map[string]int64
+	pats     map[int64]domainauth.PAT
+	patHash  map[string]int64
+	ssh      map[int64]domainauth.SSHKey
+	sshOwner map[int64]int64
+	sshFP    map[string]int64
+	next     int64
+	nextPAT  int64
+	nextSSH  int64
 }
 
 func newFakeUsers() *fakeUsers {
 	return &fakeUsers{
 		users: map[int64]domainauth.User{}, byLogin: map[string]int64{},
 		pats: map[int64]domainauth.PAT{}, patHash: map[string]int64{},
-		ssh: map[int64]domainauth.SSHKey{},
+		ssh: map[int64]domainauth.SSHKey{}, sshOwner: map[int64]int64{}, sshFP: map[string]int64{},
 	}
 }
 
@@ -179,6 +181,8 @@ func (f *fakeUsers) CreateSSHKey(_ context.Context, userID int64, title, publicK
 	f.nextSSH++
 	k := domainauth.SSHKey{ID: f.nextSSH, Title: title, PublicKey: publicKey, Fingerprint: fingerprint, CreatedAt: time.Now()}
 	f.ssh[k.ID] = k
+	f.sshOwner[k.ID] = userID
+	f.sshFP[fingerprint] = userID
 	return k, nil
 }
 
@@ -186,10 +190,26 @@ func (f *fakeUsers) DeleteSSHKey(_ context.Context, userID, id int64) error {
 	_ = userID
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if _, ok := f.ssh[id]; !ok {
+	k, ok := f.ssh[id]
+	if !ok {
 		return domain.ErrNotFound
 	}
 	delete(f.ssh, id)
+	delete(f.sshOwner, id)
+	delete(f.sshFP, k.Fingerprint)
 	return nil
 }
 
+func (f *fakeUsers) FindUserBySSHFingerprint(_ context.Context, fingerprint string) (domainauth.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	uid, ok := f.sshFP[fingerprint]
+	if !ok {
+		return domainauth.User{}, domain.ErrNotFound
+	}
+	u, ok := f.users[uid]
+	if !ok {
+		return domainauth.User{}, domain.ErrNotFound
+	}
+	return u, nil
+}

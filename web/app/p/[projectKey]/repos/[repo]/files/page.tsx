@@ -20,6 +20,7 @@ type Repo = {
   name: string;
   defaultBranch: string;
   cloneUrl: string;
+  sshCloneUrl?: string;
 };
 
 type Branch = { name: string; sha: string; isHead: boolean };
@@ -159,14 +160,24 @@ export default function RepoFilesPage() {
           onChange={(v) => setQuery(v, "")}
         />
         <Popover
-          title="克隆（HTTPS）"
+          title="克隆"
           content={
-            <div style={{ maxWidth: 420 }}>
+            <div style={{ maxWidth: 480 }}>
+              <Typography.Text strong>HTTPS</Typography.Text>
               <Typography.Paragraph copyable={{ text: meta?.cloneUrl || "" }}>
                 {meta?.cloneUrl || "…"}
               </Typography.Paragraph>
               <Typography.Text type="secondary">
                 用户名任意，密码使用「用户设置 → PAT」。需含 repo:read / repo:write。
+              </Typography.Text>
+              <Typography.Paragraph strong style={{ marginTop: 12, marginBottom: 4 }}>
+                SSH
+              </Typography.Paragraph>
+              <Typography.Paragraph copyable={{ text: meta?.sshCloneUrl || "" }}>
+                {meta?.sshCloneUrl || "…"}
+              </Typography.Paragraph>
+              <Typography.Text type="secondary">
+                使用「用户设置 → SSH 公钥」已登记的密钥；登录名 git。权限与仓库 ACL 一致。
               </Typography.Text>
             </div>
           }

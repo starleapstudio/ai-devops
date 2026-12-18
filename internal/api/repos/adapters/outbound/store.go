@@ -1,24 +1,36 @@
 package store
 
 import (
-	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	"os"
 	"strings"
 
 	"github.com/starleapstudio/ai-devops/internal/api/repos/adapters/outbound/gitstore"
+	domainrepos "github.com/starleapstudio/ai-devops/internal/api/repos/domain"
 )
 
 type Store struct {
 	db         *sql.DB
 	gitDataDir string
 	baseURL    string
+	sshHost    string
+	sshPort    int
 }
 
 func NewStore(db *sql.DB, gitDataDir, baseURL string) *Store {
-	return &Store{db: db, gitDataDir: gitDataDir, baseURL: strings.TrimRight(baseURL, "/")}
+	return &Store{db: db, gitDataDir: gitDataDir, baseURL: strings.TrimRight(baseURL, "/"), sshPort: 2222}
+}
+
+// WithSSHClone sets the public host/port used to build SSH clone URLs.
+func (s *Store) WithSSHClone(host string, port int) *Store {
+	s.sshHost = strings.TrimSpace(host)
+	if port > 0 {
+		s.sshPort = port
+	}
+	return s
 }
 
 func (s *Store) absPath(rel string) string {
@@ -27,6 +39,10 @@ func (s *Store) absPath(rel string) string {
 
 func (s *Store) cloneURL(projectKey, name string) string {
 	return s.baseURL + "/git/" + projectKey + "/" + name + ".git"
+}
+
+func (s *Store) sshCloneURL(projectKey, name string) string {
+	return domainrepos.SSHCloneURL(s.sshHost, s.sshPort, projectKey, name)
 }
 
 func (s *Store) list(ctx context.Context, projectID int64, projectKey string) ([]Repository, error) {
@@ -46,6 +62,7 @@ FROM repositories WHERE project_id = ? ORDER BY name`, projectID)
 		}
 		r.ProjectKey = projectKey
 		r.CloneURL = s.cloneURL(projectKey, r.Name)
+		r.SSHCloneURL = s.sshCloneURL(projectKey, r.Name)
 		out = append(out, r)
 	}
 	if out == nil {
@@ -67,6 +84,7 @@ FROM repositories WHERE project_id = ? AND name = ?`, projectID, name)
 	}
 	r.ProjectKey = projectKey
 	r.CloneURL = s.cloneURL(projectKey, r.Name)
+	r.SSHCloneURL = s.sshCloneURL(projectKey, r.Name)
 	return r, nil
 }
 
@@ -87,6 +105,7 @@ WHERE p.`+"`key`"+` = ? AND r.name = ?`, projectKey, name).Scan(
 	}
 	r.ProjectKey = projectKey
 	r.CloneURL = s.cloneURL(projectKey, r.Name)
+	r.SSHCloneURL = s.sshCloneURL(projectKey, r.Name)
 	return r, nil
 }
 

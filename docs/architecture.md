@@ -22,7 +22,7 @@ internal/
       domain/
       application/             # 有用例的模块
       adapters/
-        inbound/               # HTTP / githttp …
+        inbound/               # HTTP / githttp / gitssh …
         outbound/              # Store / mysql / gitstore …
   agent/                       # ← 对应 cmd/agent（边界包；实现仍在 cmd/agent）
 ```
@@ -54,6 +54,6 @@ make cover   # 核心包逐个 ≥80%（scripts/check-coverage.sh）
 ## 已知过渡
 
 - Agent 六边形未铺开（worker 客户端，协议在 `cmd/agent`）
-- SQL Store / githttp / git browse 未进 cover 门槛
+- SQL Store / githttp / gitssh / git browse 未进 cover 门槛
 - `shared/ports` 仍集中声明跨模块端口（可按模块再拆）
 - PR 检查状态 / push 触发管道仍属后续 Phase 1 项

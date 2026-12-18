@@ -67,6 +67,20 @@ func TestAuthService_RegisterLoginPAT(t *testing.T) {
 	if _, err := svc.CreateSSHKey(context.Background(), u.ID, "bad", "not-a-key"); err != domain.ErrInvalidInput {
 		t.Fatal(err)
 	}
+	ssh2, err := svc.CreateSSHKey(context.Background(), u.ID, "ci", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.AuthenticateSSHFingerprint(context.Background(), ssh2.Fingerprint)
+	if err != nil || got.ID != u.ID || got.PasswordHash != "" {
+		t.Fatal(err, got)
+	}
+	if _, err := svc.AuthenticateSSHFingerprint(context.Background(), ""); err != domain.ErrUnauthorized {
+		t.Fatal(err)
+	}
+	if _, err := svc.AuthenticateSSHFingerprint(context.Background(), "SHA256:missing"); err != domain.ErrUnauthorized {
+		t.Fatal(err)
+	}
 
 	list, err := svc.ListPATs(context.Background(), u.ID)
 	if err != nil || len(list) == 0 {
