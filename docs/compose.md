@@ -43,6 +43,12 @@ docker pull xmcy0011/ai-devops-web:cursor-ssh-git-transport-cad6
 
 生产栈：`IMAGE_TAG=<上列主标签> docker-compose pull && docker-compose up -d`。`latest` 仅在 release 发布时更新。
 
+验收测试栈（仅 db + api，API 映射 `18080`）见 [acceptance-tests.md](acceptance-tests.md)：
+
+```bash
+bash scripts/at-up.sh
+```
+
 ## 资源建议（单机起步）
 
 见实现规划：db 1–2 vCPU / 1–2 GiB；api 512 MiB–1 GiB；web 512 MiB；caddy 128 MiB。Agent 不计入默认 Compose 内存预算。
