@@ -1,0 +1,32 @@
+{
+	auto_https off
+}
+
+:80 {
+	encode gzip
+
+	# Git Smart HTTP（PAT 认证）
+	handle /git/* {
+		reverse_proxy api:8080
+	}
+
+	# Agent 协议
+	handle /agent/* {
+		reverse_proxy api:8080
+	}
+
+	# REST API
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	# 健康检查直达 API（运维）
+	handle /healthz {
+		reverse_proxy api:8080
+	}
+
+	# 前端
+	handle {
+		reverse_proxy web:3000
+	}
+}
