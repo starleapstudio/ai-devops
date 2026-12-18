@@ -3,17 +3,18 @@ package application
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
-	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	domainauth "github.com/starleapstudio/ai-devops/internal/api/auth/domain"
+	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
 	interfaces "github.com/starleapstudio/ai-devops/internal/api/shared/ports"
 )
 
 type AuthService struct {
-	Users    interfaces.UserRepository
-	Hasher   interfaces.PasswordHasher
-	Tokens   interfaces.TokenHasher
+	Users  interfaces.UserRepository
+	Hasher interfaces.PasswordHasher
+	Tokens interfaces.TokenHasher
 }
 
 func NewAuthService(users interfaces.UserRepository, hasher interfaces.PasswordHasher, tokens interfaces.TokenHasher) *AuthService {
@@ -137,4 +138,21 @@ func (s *AuthService) CreateSSHKey(ctx context.Context, userID int64, title, pub
 
 func (s *AuthService) DeleteSSHKey(ctx context.Context, userID, id int64) error {
 	return s.Users.DeleteSSHKey(ctx, userID, id)
+}
+
+// AuthenticateSSHFingerprint resolves a registered public-key fingerprint to its owner.
+func (s *AuthService) AuthenticateSSHFingerprint(ctx context.Context, fingerprint string) (domainauth.User, error) {
+	fingerprint = strings.TrimSpace(fingerprint)
+	if fingerprint == "" {
+		return domainauth.User{}, domain.ErrUnauthorized
+	}
+	u, err := s.Users.FindUserBySSHFingerprint(ctx, fingerprint)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return domainauth.User{}, domain.ErrUnauthorized
+		}
+		return domainauth.User{}, err
+	}
+	u.PasswordHash = ""
+	return u, nil
 }

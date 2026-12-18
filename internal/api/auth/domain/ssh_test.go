@@ -28,6 +28,18 @@ func TestNormalizeSSHPublicKey(t *testing.T) {
 	}
 }
 
+func TestAcceptGitSSHUsername(t *testing.T) {
+	if !AcceptGitSSHUsername("git", "alice") {
+		t.Fatal("git")
+	}
+	if !AcceptGitSSHUsername("alice", "alice") {
+		t.Fatal("owner")
+	}
+	if AcceptGitSSHUsername("bob", "alice") || AcceptGitSSHUsername("", "alice") {
+		t.Fatal("reject")
+	}
+}
+
 func TestFingerprintSHA256(t *testing.T) {
 	fp, err := FingerprintSHA256(sampleEd25519)
 	if err != nil || !strings.HasPrefix(fp, "SHA256:") {

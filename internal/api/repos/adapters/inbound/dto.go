@@ -15,13 +15,14 @@ type repoView struct {
 	DefaultBranch string    `json:"defaultBranch"`
 	DiskPath      string    `json:"diskPath"`
 	CloneURL      string    `json:"cloneUrl,omitempty"`
+	SSHCloneURL   string    `json:"sshCloneUrl,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 }
 
 func toRepoView(r interfaces.Repository) repoView {
 	return repoView{
 		ID: r.ID, ProjectID: r.ProjectID, ProjectKey: r.ProjectKey, Name: r.Name,
-		DefaultBranch: r.DefaultBranch, DiskPath: r.DiskPath, CloneURL: r.CloneURL, CreatedAt: r.CreatedAt,
+		DefaultBranch: r.DefaultBranch, DiskPath: r.DiskPath, CloneURL: r.CloneURL, SSHCloneURL: r.SSHCloneURL, CreatedAt: r.CreatedAt,
 	}
 }
 

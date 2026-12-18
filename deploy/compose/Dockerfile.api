@@ -16,6 +16,8 @@ COPY schemas/sql /app/schemas/sql
 ENV MIGRATIONS_DIR=/app/schemas/sql \
     GIT_DATA_DIR=/data/git \
     ARTIFACT_DATA_DIR=/data/artifacts \
-    HTTP_ADDR=:8080
-EXPOSE 8080
+    HTTP_ADDR=:8080 \
+    SSH_ADDR=:2222 \
+    SSH_HOST_KEY_PATH=/data/git/ssh_host_ed25519_key
+EXPOSE 8080 2222
 ENTRYPOINT ["/app/api"]

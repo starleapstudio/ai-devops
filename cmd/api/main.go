@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -23,15 +24,16 @@ import (
 	boards "github.com/starleapstudio/ai-devops/internal/api/boards/adapters/inbound"
 	boardstore "github.com/starleapstudio/ai-devops/internal/api/boards/adapters/outbound"
 	boardapp "github.com/starleapstudio/ai-devops/internal/api/boards/application"
-	githttp "github.com/starleapstudio/ai-devops/internal/api/repos/adapters/inbound/githttp"
 	pipelines "github.com/starleapstudio/ai-devops/internal/api/pipelines/adapters/inbound"
 	pipestore "github.com/starleapstudio/ai-devops/internal/api/pipelines/adapters/outbound"
 	pipeapp "github.com/starleapstudio/ai-devops/internal/api/pipelines/application"
-	domainprojects "github.com/starleapstudio/ai-devops/internal/api/projects/domain"
 	projects "github.com/starleapstudio/ai-devops/internal/api/projects/adapters/inbound"
 	projstore "github.com/starleapstudio/ai-devops/internal/api/projects/adapters/outbound"
 	projapp "github.com/starleapstudio/ai-devops/internal/api/projects/application"
+	domainprojects "github.com/starleapstudio/ai-devops/internal/api/projects/domain"
 	repos "github.com/starleapstudio/ai-devops/internal/api/repos/adapters/inbound"
+	githttp "github.com/starleapstudio/ai-devops/internal/api/repos/adapters/inbound/githttp"
+	gitssh "github.com/starleapstudio/ai-devops/internal/api/repos/adapters/inbound/gitssh"
 	repostore "github.com/starleapstudio/ai-devops/internal/api/repos/adapters/outbound"
 	"github.com/starleapstudio/ai-devops/internal/api/repos/adapters/outbound/gitstore"
 	repoapp "github.com/starleapstudio/ai-devops/internal/api/repos/application"
@@ -72,7 +74,7 @@ func main() {
 	projRepo := projstore.NewStore(sqlDB)
 	boardRepo := boardstore.NewStore(sqlDB)
 	pipeRepo := pipestore.NewStore(sqlDB, cfg.ArtifactDataDir, cfg.GitDataDir)
-	repoRepo := repostore.NewStore(sqlDB, cfg.GitDataDir, cfg.AppBaseURL)
+	repoRepo := repostore.NewStore(sqlDB, cfg.GitDataDir, cfg.AppBaseURL).WithSSHClone(cfg.SSHPublicHost, cfg.SSHPublicPort)
 	gitBrowser := gitstore.NewBrowser()
 	gitMerger := gitstore.NewMerger()
 	agentRepo := agentstore.NewStore(sqlDB)
@@ -170,9 +172,43 @@ func main() {
 		}
 	}()
 
+	var sshSrv *gitssh.Server
+	if cfg.SSHEnabled() {
+		keyPath := cfg.SSHHostKeyPath
+		if keyPath == "" {
+			keyPath = filepath.Join(cfg.GitDataDir, "ssh_host_ed25519_key")
+		}
+		signer, err := gitssh.LoadOrCreateHostKey(keyPath)
+		if err != nil {
+			log.Fatalf("ssh host key: %v", err)
+		}
+		sshSrv = &gitssh.Server{
+			Addr:    cfg.SSHAddr,
+			HostKey: signer,
+			Git: &gitssh.Handler{
+				Auth:  gitSSHAuthAdapter{svc: authSvc},
+				Repos: gitSSHReposAdapter{svc: repoSvc},
+				Push:  pushTriggerAdapter{pipes: pipeSvc, repos: repoRepo},
+				Tips:  tipReaderAdapter{},
+			},
+		}
+		if err := sshSrv.Listen(); err != nil {
+			log.Fatalf("ssh listen: %v", err)
+		}
+		go func() {
+			log.Printf("git ssh listening on %s (clone ssh://git@%s:%d/{project}/{repo}.git)", sshSrv.AddrString(), cfg.SSHPublicHost, cfg.SSHPublicPort)
+			if err := sshSrv.Serve(); err != nil {
+				log.Printf("ssh serve: %v", err)
+			}
+		}()
+	}
+
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if sshSrv != nil {
+		_ = sshSrv.Close()
+	}
 	_ = srv.Shutdown(shutdownCtx)
 }
 
@@ -183,6 +219,20 @@ type gitAuthAdapter struct{ svc *application.AuthService }
 
 func (a gitAuthAdapter) AuthenticateGitToken(ctx context.Context, plaintext string) (domainauth.User, domainauth.PAT, error) {
 	return a.svc.AuthenticatePAT(ctx, plaintext)
+}
+
+// gitSSHAuthAdapter adapts AuthService to gitssh.SSHAuth.
+type gitSSHAuthAdapter struct{ svc *application.AuthService }
+
+func (a gitSSHAuthAdapter) AuthenticateSSHFingerprint(ctx context.Context, fingerprint string) (domainauth.User, error) {
+	return a.svc.AuthenticateSSHFingerprint(ctx, fingerprint)
+}
+
+// gitSSHReposAdapter adapts ReposService ACL checks to gitssh.GitRepos.
+type gitSSHReposAdapter struct{ svc *repoapp.ReposService }
+
+func (a gitSSHReposAdapter) AuthorizeGitSSH(ctx context.Context, userID int64, projectKey, repoName string, write bool) (string, error) {
+	return a.svc.AuthorizeGitSSH(ctx, userID, projectKey, repoName, write)
 }
 
 // projectAccessAdapter adapts ProjectRepository to githttp.ProjectAccess.

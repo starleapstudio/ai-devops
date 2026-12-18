@@ -192,8 +192,8 @@ export default function UserSettingsPage() {
               children: (
                 <>
                   <Typography.Paragraph type="secondary">
-                    已保存公钥与指纹，可用于后续 SSH clone/push。当前默认仍用 HTTPS+PAT；SSH 传输（sshd /
-                    authorized_keys）若未部署则无法直连。
+                    登记公钥后可用 SSH clone/push。默认 URL：ssh://git@localhost:2222/项目Key/仓库名.git
+                    （Compose 映射 2222）。登录名 git 或本人用户名。HTTPS 仍可用 PAT。
                   </Typography.Paragraph>
                   <Space style={{ marginBottom: 16 }}>
                     <Button type="primary" onClick={() => setSshOpen(true)}>

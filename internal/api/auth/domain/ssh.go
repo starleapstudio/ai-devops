@@ -58,6 +58,19 @@ func FingerprintSHA256(normalizedPublicKey string) (string, error) {
 	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]), nil
 }
 
+// AcceptGitSSHUsername allows the conventional "git" login or the key owner's username.
+func AcceptGitSSHUsername(sshUser, accountUsername string) bool {
+	sshUser = strings.TrimSpace(sshUser)
+	accountUsername = strings.TrimSpace(accountUsername)
+	if sshUser == "" {
+		return false
+	}
+	if sshUser == "git" {
+		return true
+	}
+	return accountUsername != "" && sshUser == accountUsername
+}
+
 // NormalizeSSHTitle trims title; empty becomes "key".
 func NormalizeSSHTitle(title string) string {
 	title = strings.TrimSpace(title)
