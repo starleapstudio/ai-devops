@@ -1,4 +1,4 @@
-.PHONY: tidy build api agent test cover cover-report web-install web-build web-dev compose-up compose-down migrate-check
+.PHONY: tidy build api agent test cover cover-report web-install web-build web-dev compose-up compose-down migrate-check at at-up at-down
 
 tidy:
 	go mod tidy
@@ -44,3 +44,13 @@ migrate-check: api
 	DB_DSN='ai:ai@tcp(127.0.0.1:3306)/ai_devops?parseTime=true&loc=Local&multiStatements=true' \
 	MIGRATIONS_DIR=schemas/sql ./bin/api &
 	sleep 2; curl -sf http://127.0.0.1:8080/healthz; kill %1 || true
+
+# PyTest 验收测试（API + 系统旅程；不含 UI）
+at-up:
+	bash scripts/at-up.sh
+
+at-down:
+	bash scripts/at-down.sh
+
+at: agent
+	bash scripts/run-at.sh

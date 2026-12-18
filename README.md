@@ -42,6 +42,8 @@ docker compose up -d --build
 
 健康检查：`http://localhost/healthz` 或 `http://localhost/api/v1/ping`。
 
+验收测试（PyTest AT，不含浏览器 UI）见 [docs/acceptance-tests.md](docs/acceptance-tests.md)。
+
 ### Agent 不在默认 Compose
 
 生产/日常请安装二进制（见 [docs/agent-install.md](docs/agent-install.md)）。
@@ -64,6 +66,7 @@ make test         # UT
 make cover        # 核心包覆盖率门槛 ≥80%
 make api          # → bin/api
 make agent        # → bin/agent
+make at           # PyTest AT：Compose 拉起 db+api，覆盖 HTTP API 与系统旅程（不含 UI）
 
 # 需要本机 MariaDB，或先起 compose 的 db
 export DB_DSN='ai:ai@tcp(127.0.0.1:3306)/ai_devops?parseTime=true&loc=Local&charset=utf8mb4'

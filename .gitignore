@@ -32,3 +32,10 @@ deploy/compose/.env
 
 # Build artifacts
 dist/
+
+# PyTest AT
+.venv-at/
+.pytest_cache/
+tests/at/.pytest_cache/
+__pycache__/
+*.pyc

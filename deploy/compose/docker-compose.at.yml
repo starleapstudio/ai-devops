@@ -1,0 +1,11 @@
+# AT 覆盖：只给验收测试用。映射 API 到宿主机，并把 clone URL 指到该地址。
+# Web / Caddy 不是 AT 入口；Agent 由套件在宿主机启动，不启用 demo profile。
+services:
+  db:
+    ports: !override
+      - "3307:3306"
+  api:
+    ports:
+      - "${AT_API_PORT:-18080}:8080"
+    environment:
+      APP_BASE_URL: ${AT_BASE_URL:-http://127.0.0.1:18080}
