@@ -41,9 +41,10 @@ jobs:
   # 推镜像到 Docker Hub 公共仓库（docker.io/xmcy0011/*），任何人可拉取。
   # push 到分支 → <branch>-<sha7> 标签；发布 release → <版本> + latest 标签。
   # 服务器部署：cd /opt/ai-devops && IMAGE_TAG=<tag> docker-compose pull && docker-compose up -d
+  # 注意：job 级 if 不能引用 secrets；缺 DOCKERHUB_* 时由 Login 步骤失败暴露。
   images:
     needs: [go, web]
-    if: github.event_name != 'pull_request' && secrets.DOCKERHUB_USERNAME != ''
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
