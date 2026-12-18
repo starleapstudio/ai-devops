@@ -27,6 +27,22 @@ docker compose down
 docker compose --profile demo up -d
 ```
 
+## CI 镜像（Docker Hub）
+
+PR 与 `cursor/**` / `main` 分支构建会推送公共镜像。缺 `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` 时 `images` job **失败**，不会跳过。
+
+标签示例（分支 `cursor/ssh-git-transport-cad6`、提交 `abc1234`）：
+
+```bash
+docker pull xmcy0011/ai-devops-api:cursor-ssh-git-transport-cad6-abc1234
+docker pull xmcy0011/ai-devops-web:cursor-ssh-git-transport-cad6-abc1234
+# 也可按 commit 或分支名拉取
+docker pull xmcy0011/ai-devops-api:abc1234
+docker pull xmcy0011/ai-devops-web:cursor-ssh-git-transport-cad6
+```
+
+生产栈：`IMAGE_TAG=<上列主标签> docker-compose pull && docker-compose up -d`。`latest` 仅在 release 发布时更新。
+
 ## 资源建议（单机起步）
 
 见实现规划：db 1–2 vCPU / 1–2 GiB；api 512 MiB–1 GiB；web 512 MiB；caddy 128 MiB。Agent 不计入默认 Compose 内存预算。

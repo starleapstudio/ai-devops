@@ -38,43 +38,101 @@ jobs:
       - run: npm ci || npm install
       - run: npm run build
 
-  # 推镜像到 Docker Hub 公共仓库（docker.io/xmcy0011/*），任何人可拉取。
-  # push 到分支 → <branch>-<sha7> 标签；发布 release → <版本> + latest 标签。
-  # 服务器部署：cd /opt/ai-devops && IMAGE_TAG=<tag> docker-compose pull && docker-compose up -d
-  # 注意：job 级 if 不能引用 secrets；缺 DOCKERHUB_* 时由 Login 步骤失败暴露。
+  # 推镜像到 Docker Hub 公共仓库（docker.io/<DOCKERHUB_USERNAME>/*），任何人可拉取。
+  # PR 与分支 push 都会构建；缺 DOCKERHUB_* 时本 job 失败，不会静默跳过。
+  # 标签：<branch>-<sha7>、<sha7>、分支名；PR 另打 pr-<number>；release 另打版本与 latest。
   images:
     needs: [go, web]
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    concurrency:
+      group: docker-images-${{ github.event.pull_request.head.sha || github.sha }}
+      cancel-in-progress: false
     steps:
+      - name: Require Docker Hub credentials
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [ -z "${DOCKERHUB_USERNAME}" ]; then
+            echo "::error title=Docker Hub::缺少仓库密钥 DOCKERHUB_USERNAME，无法推送镜像。"
+            missing=1
+          fi
+          if [ -z "${DOCKERHUB_TOKEN}" ]; then
+            echo "::error title=Docker Hub::缺少仓库密钥 DOCKERHUB_TOKEN，无法推送镜像。"
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo "请在 GitHub → Settings → Secrets and variables → Actions 配置 DOCKERHUB_USERNAME 与 DOCKERHUB_TOKEN。"
+            echo "缺凭据时 images job 失败，不会跳过。"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
+
       - name: Login to Docker Hub
         uses: docker/login-action@v3
         with:
           registry: docker.io
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
       - name: Compute image tags
         id: tags
+        env:
+          OWNER: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          OWNER="${{ secrets.DOCKERHUB_USERNAME }}"
-          SHA="${GITHUB_SHA::7}"
+          set -euo pipefail
+          sanitize() { printf '%s' "$1" | sed -E 's/[^A-Za-z0-9_.-]+/-/g; s/^-+//; s/-+$//; s/-+/-/g'; }
+
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            BRANCH="${{ github.head_ref }}"
+            FULL_SHA="${{ github.event.pull_request.head.sha }}"
+            PR_NUM="${{ github.event.pull_request.number }}"
+          else
+            BRANCH="${GITHUB_REF_NAME}"
+            FULL_SHA="${GITHUB_SHA}"
+            PR_NUM=""
+          fi
+          SHA7="${FULL_SHA:0:7}"
+          BRANCH_TAG="$(sanitize "$BRANCH")"
+          if [ -z "$BRANCH_TAG" ] || [ -z "$SHA7" ]; then
+            echo "::error title=Docker Hub::无法计算镜像标签（branch=${BRANCH} sha=${FULL_SHA}）。"
+            exit 1
+          fi
+
           API="docker.io/${OWNER}/ai-devops-api"
           WEB="docker.io/${OWNER}/ai-devops-web"
-          {
-            echo "api_branch=${API}:${GITHUB_REF_NAME//\//-}-${SHA}"
-            echo "web_branch=${WEB}:${GITHUB_REF_NAME//\//-}-${SHA}"
-          } >> "$GITHUB_OUTPUT"
-          # release 事件：附加版本标签 + latest（多标签逗号分隔）
-          if [ "$GITHUB_EVENT_NAME" = "release" ]; then
-            VER="${GITHUB_REF_NAME#v}"   # refs/tags/v1.2.3 -> 1.2.3
-            {
-              echo "api_suffix=,${API}:${VER},${API}:latest"
-              echo "web_suffix=,${WEB}:${VER},${WEB}:latest"
-            } >> "$GITHUB_OUTPUT"
+          PRIMARY="${BRANCH_TAG}-${SHA7}"
+          API_TAGS="${API}:${PRIMARY},${API}:${SHA7},${API}:${BRANCH_TAG}"
+          WEB_TAGS="${WEB}:${PRIMARY},${WEB}:${SHA7},${WEB}:${BRANCH_TAG}"
+          if [ -n "$PR_NUM" ]; then
+            API_TAGS="${API_TAGS},${API}:pr-${PR_NUM}"
+            WEB_TAGS="${WEB_TAGS},${WEB}:pr-${PR_NUM}"
           fi
+          if [ "$GITHUB_EVENT_NAME" = "release" ]; then
+            VER="${GITHUB_REF_NAME#v}"
+            API_TAGS="${API_TAGS},${API}:${VER},${API}:latest"
+            WEB_TAGS="${WEB_TAGS},${WEB}:${VER},${WEB}:latest"
+          fi
+
+          {
+            echo "api_tags=${API_TAGS}"
+            echo "web_tags=${WEB_TAGS}"
+            echo "primary_tag=${PRIMARY}"
+            echo "sha7=${SHA7}"
+            echo "branch_tag=${BRANCH_TAG}"
+            echo "owner=${OWNER}"
+            echo "api_image=${OWNER}/ai-devops-api"
+            echo "web_image=${OWNER}/ai-devops-web"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Build & push api image
         uses: docker/build-push-action@v6
         with:
@@ -82,9 +140,10 @@ jobs:
           file: deploy/compose/Dockerfile.api
           platforms: linux/amd64
           push: true
-          tags: ${{ steps.tags.outputs.api_branch }}${{ steps.tags.outputs.api_suffix }}
+          tags: ${{ steps.tags.outputs.api_tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
       - name: Build & push web image
         uses: docker/build-push-action@v6
         with:
@@ -92,19 +151,37 @@ jobs:
           file: deploy/compose/Dockerfile.web
           platforms: linux/amd64
           push: true
-          tags: ${{ steps.tags.outputs.web_branch }}${{ steps.tags.outputs.web_suffix }}
+          tags: ${{ steps.tags.outputs.web_tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
       - name: Output deploy info
         run: |
+          OWNER="${{ steps.tags.outputs.owner }}"
+          TAG="${{ steps.tags.outputs.primary_tag }}"
+          SHA7="${{ steps.tags.outputs.sha7 }}"
+          BRANCH_TAG="${{ steps.tags.outputs.branch_tag }}"
+          {
+            echo "## Docker Hub 镜像"
+            echo
+            echo '```bash'
+            echo "docker pull ${OWNER}/ai-devops-api:${TAG}"
+            echo "docker pull ${OWNER}/ai-devops-web:${TAG}"
+            echo "docker pull ${OWNER}/ai-devops-api:${SHA7}"
+            echo "docker pull ${OWNER}/ai-devops-web:${SHA7}"
+            echo "docker pull ${OWNER}/ai-devops-api:${BRANCH_TAG}"
+            echo "docker pull ${OWNER}/ai-devops-web:${BRANCH_TAG}"
+            echo '```'
+            echo
+            echo "服务器部署：\`IMAGE_TAG=${TAG} docker-compose pull && docker-compose up -d\`"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           cat <<EOF
-          🚀 镜像已推送到 Docker Hub（公共）：
-          api: ${{ steps.tags.outputs.api_branch }}
-          web: ${{ steps.tags.outputs.web_branch }}
-          release 版本标签: ${{ steps.tags.outputs.api_suffix || '无（本次为分支推送）' }}
-          拉取（无需登录）：
-            docker pull ${{ secrets.DOCKERHUB_USERNAME }}/ai-devops-api:latest
-          服务器部署：
+          镜像已推送到 Docker Hub（公共，无需登录）：
+            docker pull ${OWNER}/ai-devops-api:${TAG}
+            docker pull ${OWNER}/ai-devops-web:${TAG}
+            docker pull ${OWNER}/ai-devops-api:${SHA7}
+            docker pull ${OWNER}/ai-devops-web:${SHA7}
+          部署：
             cd /opt/ai-devops
-            IMAGE_TAG=<tag> docker-compose pull && docker-compose up -d
+            IMAGE_TAG=${TAG} docker-compose pull && docker-compose up -d
           EOF
