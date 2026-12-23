@@ -65,6 +65,21 @@ func TestBoardsService_IterationsVersionsLinks(t *testing.T) {
 	if _, err := bs2.ListLinks(context.Background(), "demo", 1, 999); err != domain.ErrNotFound {
 		t.Fatal(err)
 	}
+
+	name := "Sprint 1b"
+	start, end := "2026-01-01", "2026-01-14"
+	if _, err := bs.UpdateIteration(context.Background(), "demo", 1, 1, &name, &start, &end); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bs.UpdateVersion(context.Background(), "demo", 1, 1, "v1.1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bs2.UpdateIteration(context.Background(), "demo", 2, 1, &name, nil, nil); err != domain.ErrForbidden {
+		t.Fatal(err)
+	}
+	if _, err := bs2.UpdateVersion(context.Background(), "demo", 2, 1, "x"); err != domain.ErrForbidden {
+		t.Fatal(err)
+	}
 }
 
 func TestBoardsService_PatchTypeValidation(t *testing.T) {

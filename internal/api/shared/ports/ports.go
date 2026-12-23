@@ -107,8 +107,10 @@ type BoardRepository interface {
 	SyncHashLinks(ctx context.Context, workItemID int64, ids []int64) error
 	ListIterations(ctx context.Context, projectID int64) ([]Iteration, error)
 	CreateIteration(ctx context.Context, projectID int64, name string) (Iteration, error)
+	UpdateIteration(ctx context.Context, projectID, id int64, name *string, start, end *string) (Iteration, error)
 	ListVersions(ctx context.Context, projectID int64) ([]Version, error)
 	CreateVersion(ctx context.Context, projectID int64, name string) (Version, error)
+	UpdateVersion(ctx context.Context, projectID, id int64, name string) (Version, error)
 }
 
 type BoardListFilter struct {
@@ -137,17 +139,21 @@ type BoardPatch struct {
 }
 
 type WorkItemLink struct {
-	ID           int64
-	WorkItemID   int64
-	LinkType     string
-	TargetID     string
+	ID               int64
+	WorkItemID       int64
+	LinkType         string
+	TargetID         string
 	TargetWorkItemID *int64
-	Title        string
+	Title            string
+	RepoID           *int64
+	RepoName         string
 }
 
 type Iteration struct {
-	ID   int64
-	Name string
+	ID        int64
+	Name      string
+	StartDate *string
+	EndDate   *string
 }
 
 type Version struct {
@@ -173,6 +179,14 @@ type PipelineRepository interface {
 	GetPipeline(ctx context.Context, projectID, id int64) (Pipeline, error)
 	CreatePipeline(ctx context.Context, projectID, repoID int64, name, yamlPath, defaultBranch string) (Pipeline, error)
 	CreateManualRun(ctx context.Context, projectID, pipelineID int64, branch string) (Run, error)
+	// CancelRun marks a queued/running run as canceled.
+	CancelRun(ctx context.Context, projectID, runID int64) (Run, error)
+	// Rerun creates a new queued run with the same pipeline/branch/SHA as an existing run.
+	Rerun(ctx context.Context, projectID, runID int64) (Run, error)
+	// ExpireArtifacts deletes artifact files and rows older than ttlDays.
+	ExpireArtifacts(ctx context.Context, ttlDays int) (int, error)
+	// RequeueRunsForStaleAgents requeues running jobs whose agent heartbeat is older than timeoutSec.
+	RequeueRunsForStaleAgents(ctx context.Context, timeoutSec int) (int, error)
 	// CreateTriggeredRun enqueues a run with an explicit trigger (push|pr|manual) and commit SHA.
 	CreateTriggeredRun(ctx context.Context, projectID, pipelineID int64, trigger, branch, commitSHA string) (Run, error)
 	// ReadPipelineYAML loads pipeline.yml (or configured path) at branch; empty → default template.
@@ -263,6 +277,7 @@ type AgentRepository interface {
 	GetAgent(ctx context.Context, id int64) (Agent, error)
 	FindByTokenHash(ctx context.Context, hash string) (Agent, error)
 	Heartbeat(ctx context.Context, agentID int64, status string) error
+	MarkOfflineStale(ctx context.Context, timeoutSec int) error
 }
 
 // --- repos module ---
@@ -294,6 +309,8 @@ type RepoRepository interface {
 	ListRepoPermissions(ctx context.Context, repoID int64) ([]RepoPermission, error)
 	SetRepoPermission(ctx context.Context, repoID, userID int64, level string) error
 	DeleteRepoPermission(ctx context.Context, repoID, userID int64) error
+	// SyncCommitWorkItemLinks writes commit links from #ids in a commit message; does not change work-item state.
+	SyncCommitWorkItemLinks(ctx context.Context, projectID, repoID int64, sha string, workItemIDs []int64) error
 }
 
 // RepoPermission is a per-user ACL override on a repository.
@@ -373,6 +390,8 @@ type GitBrowser interface {
 	ReadBlob(absPath, ref, filePath string) (BlobResult, error)
 	ListCommits(absPath, ref string, limit int) ([]CommitInfo, error)
 	ListBranches(absPath string) ([]BranchInfo, error)
+	GetCommit(absPath, sha string) (CommitInfo, error)
+	CommitDiff(absPath, sha string) (string, error)
 	// NotFound reports whether err means "ref/path not found" for 404 mapping.
 	NotFound(err error) bool
 }

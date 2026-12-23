@@ -1,5 +1,6 @@
 "use client";
 
+import { CodeHighlight } from "@/components/CodeHighlight";
 import { ApiError, apiGet } from "@/lib/api/client";
 import {
   App,
@@ -29,6 +30,9 @@ type TreeEntry = {
   path: string;
   type: "tree" | "blob";
   size?: number;
+  lastCommitSha?: string;
+  lastCommitMessage?: string;
+  lastCommitTime?: string;
 };
 
 type Blob = {
@@ -199,17 +203,7 @@ export default function RepoFilesPage() {
           ) : blob.isBinary ? (
             <Empty description="二进制文件，请本地 clone 查看" />
           ) : (
-            <pre
-              style={{
-                background: "#111",
-                color: "#ddd",
-                padding: 16,
-                borderRadius: 6,
-                overflow: "auto",
-              }}
-            >
-              {blob.content}
-            </pre>
+            <CodeHighlight code={blob.content || ""} filename={blob.path} maxHeight={720} />
           )}
         </div>
       ) : (
@@ -244,6 +238,23 @@ export default function RepoFilesPage() {
               dataIndex: "size",
               width: 120,
               render: (s?: number) => (s ? `${s} B` : "—"),
+            },
+            {
+              title: "最近提交",
+              dataIndex: "lastCommitMessage",
+              render: (_: unknown, row: TreeEntry) =>
+                row.lastCommitMessage ? (
+                  <Link
+                    href={`/p/${projectKey}/repos/${repo}/commits/${row.lastCommitSha || ""}?ref=${encodeURIComponent(currentRef)}`}
+                  >
+                    {row.lastCommitMessage}
+                    {row.lastCommitTime
+                      ? ` · ${new Date(row.lastCommitTime).toLocaleString()}`
+                      : ""}
+                  </Link>
+                ) : (
+                  "—"
+                ),
             },
           ]}
           dataSource={entries}

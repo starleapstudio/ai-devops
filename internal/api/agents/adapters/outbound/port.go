@@ -77,6 +77,11 @@ func (s *Store) Heartbeat(ctx context.Context, agentID int64, status string) err
 	return s.heartbeat(ctx, agentID, status)
 }
 
+// MarkOfflineStale implements the port.
+func (s *Store) MarkOfflineStale(ctx context.Context, timeoutSec int) error {
+	return s.markOfflineStale(ctx, timeoutSec)
+}
+
 func toPortAgent(a Agent) interfaces.Agent {
 	return interfaces.Agent{
 		ID: a.ID, PoolID: a.PoolID, Name: a.Name, Labels: a.Labels,

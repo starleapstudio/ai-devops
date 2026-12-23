@@ -233,6 +233,7 @@ func (s *ReposService) MergePull(ctx context.Context, projectKey string, userID 
 	}
 	// Re-scan description + merge tip message is not available; re-sync description refs only.
 	_ = s.syncPRLinks(ctx, p.ID, repo.ID, completed.Number, completed.Description)
+	_ = s.HandlePushedCommits(ctx, projectKey, repoName, map[string]string{pr.TargetBranch: tip})
 	return completed, nil
 }
 
@@ -265,4 +266,38 @@ func (s *ReposService) PullChecks(ctx context.Context, projectKey string, userID
 	}
 	runs, err := s.Checks.ChecksForCommit(ctx, projectKey, userID, repo.ID, sha)
 	return runs, sha, err
+}
+
+// PullCheckSummary returns a compact status for PR list dots: failed|running|succeeded|none.
+func (s *ReposService) PullCheckSummary(ctx context.Context, projectKey string, userID int64, repoName string, number int) string {
+	runs, _, err := s.PullChecks(ctx, projectKey, userID, repoName, number)
+	if err != nil || len(runs) == 0 {
+		return "none"
+	}
+	hasRunning := false
+	hasFailed := false
+	allOK := true
+	for _, run := range runs {
+		switch run.Status {
+		case "failed", "canceled":
+			hasFailed = true
+			allOK = false
+		case "queued", "running":
+			hasRunning = true
+			allOK = false
+		case "succeeded":
+		default:
+			allOK = false
+		}
+	}
+	if hasFailed {
+		return "failed"
+	}
+	if hasRunning {
+		return "running"
+	}
+	if allOK {
+		return "succeeded"
+	}
+	return "none"
 }

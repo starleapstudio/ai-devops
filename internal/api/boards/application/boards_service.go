@@ -103,6 +103,14 @@ func (s *BoardsService) ListIterations(ctx context.Context, projectKey string, u
 	return s.Boards.ListIterations(ctx, p.ID)
 }
 
+func (s *BoardsService) UpdateIteration(ctx context.Context, projectKey string, userID, id int64, name *string, start, end *string) (interfaces.Iteration, error) {
+	p, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
+	if err != nil {
+		return interfaces.Iteration{}, err
+	}
+	return s.Boards.UpdateIteration(ctx, p.ID, id, name, start, end)
+}
+
 func (s *BoardsService) ListVersions(ctx context.Context, projectKey string, userID int64) ([]interfaces.Version, error) {
 	p, err := s.Projects.GetForUser(ctx, projectKey, userID)
 	if err != nil {
@@ -117,6 +125,14 @@ func (s *BoardsService) CreateVersion(ctx context.Context, projectKey string, us
 		return interfaces.Version{}, err
 	}
 	return s.Boards.CreateVersion(ctx, p.ID, name)
+}
+
+func (s *BoardsService) UpdateVersion(ctx context.Context, projectKey string, userID, id int64, name string) (interfaces.Version, error) {
+	p, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
+	if err != nil {
+		return interfaces.Version{}, err
+	}
+	return s.Boards.UpdateVersion(ctx, p.ID, id, name)
 }
 
 func (s *BoardsService) ListLinks(ctx context.Context, projectKey string, userID, workItemID int64) ([]interfaces.WorkItemLink, error) {

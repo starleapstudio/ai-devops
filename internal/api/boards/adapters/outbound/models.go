@@ -63,6 +63,7 @@ type WorkItemLink struct {
 	LinkType   string    `json:"linkType"`
 	TargetID   string    `json:"targetId"`
 	RepoID     *int64    `json:"repoId,omitempty"`
+	RepoName   string    `json:"repoName,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
 	// Convenience for work_item refs
 	Title string `json:"title,omitempty"`

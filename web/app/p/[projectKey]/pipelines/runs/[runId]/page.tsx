@@ -1,7 +1,9 @@
 "use client";
 
-import { ApiError, apiGet } from "@/lib/api/client";
-import { Alert, Empty, List, Space, Tag, Typography } from "antd";
+import { useProjectRole } from "@/hooks/useProjectRole";
+import { ApiError, apiGet, apiSend } from "@/lib/api/client";
+import { formatDuration, READER_HINT } from "@/lib/format";
+import { Alert, App, Button, Empty, List, Space, Tag, Tooltip, Typography } from "antd";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -22,6 +24,9 @@ type Run = {
   trigger: string;
   commitSha: string;
   branch: string;
+  startedAt?: string;
+  finishedAt?: string;
+  createdAt?: string;
   steps?: Step[];
 };
 
@@ -44,7 +49,10 @@ const statusColor: Record<string, string> = {
 
 export default function PipelineRunPage() {
   const { projectKey, runId } = useParams<{ projectKey: string; runId: string }>();
+  const { message } = App.useApp();
+  const { writable } = useProjectRole(projectKey);
   const [run, setRun] = useState<Run | null>(null);
+  const [acting, setActing] = useState(false);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [logStep, setLogStep] = useState(0);
   const [logText, setLogText] = useState("");
@@ -83,6 +91,40 @@ export default function PipelineRunPage() {
   }, [load]);
 
   const waiting = run?.status === "queued";
+  const canCancel = run?.status === "queued" || run?.status === "running";
+  const canRerun =
+    run?.status === "succeeded" ||
+    run?.status === "failed" ||
+    run?.status === "canceled";
+
+  const onCancel = async () => {
+    setActing(true);
+    try {
+      await apiSend(`/api/v1/projects/${projectKey}/pipelines/runs/${runId}/cancel`, "POST");
+      message.success("已取消");
+      await load();
+    } catch (e) {
+      message.error(e instanceof ApiError ? e.message : "取消失败");
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const onRerun = async () => {
+    setActing(true);
+    try {
+      const next = await apiSend<{ id: number }>(
+        `/api/v1/projects/${projectKey}/pipelines/runs/${runId}/rerun`,
+        "POST",
+      );
+      message.success(`已排队重跑 #${next.id}`);
+      window.location.href = `/p/${projectKey}/pipelines/runs/${next.id}`;
+    } catch (e) {
+      message.error(e instanceof ApiError ? e.message : "重跑失败");
+    } finally {
+      setActing(false);
+    }
+  };
 
   return (
     <div>
@@ -102,10 +144,26 @@ export default function PipelineRunPage() {
           运行 #{runId}
         </Typography.Title>
         {run ? <Tag color={statusColor[run.status]}>{run.status}</Tag> : null}
+        {canCancel ? (
+          <Tooltip title={writable ? undefined : READER_HINT}>
+            <Button danger disabled={!writable || acting} loading={acting} onClick={() => void onCancel()}>
+              取消
+            </Button>
+          </Tooltip>
+        ) : null}
+        {canRerun ? (
+          <Tooltip title={writable ? undefined : READER_HINT}>
+            <Button disabled={!writable || acting} loading={acting} onClick={() => void onRerun()}>
+              重跑
+            </Button>
+          </Tooltip>
+        ) : null}
       </Space>
       {run ? (
         <Typography.Paragraph type="secondary">
           {run.branch} / {run.commitSha?.slice(0, 12)} · 触发 {run.trigger}
+          {" · 时长 "}
+          {formatDuration(run.startedAt, run.finishedAt, run.createdAt)}
         </Typography.Paragraph>
       ) : null}
       {error ? <Alert type="error" message={error} style={{ marginBottom: 16 }} /> : null}

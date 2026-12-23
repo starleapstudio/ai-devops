@@ -351,6 +351,13 @@ func TestPulls_ReaderForbidden(t *testing.T) {
 	}
 }
 
+func TestPulls_CheckSummary(t *testing.T) {
+	svc, _, _, _ := newPullTestService(t)
+	if got := svc.PullCheckSummary(context.Background(), "demo", 1, "api", 1); got != "none" {
+		t.Fatal(got)
+	}
+}
+
 func TestPulls_ErrorPaths(t *testing.T) {
 	svc, _, _, fm := newPullTestService(t)
 
@@ -468,6 +475,28 @@ func TestPulls_Checks(t *testing.T) {
 	if err != nil || sha != fm.tip || len(runs) != 1 {
 		t.Fatal(err, sha, runs)
 	}
+	if got := svc.PullCheckSummary(context.Background(), "demo", 1, "api", pr.Number); got != "succeeded" {
+		t.Fatal(got)
+	}
+	fake.runs = []ports.Run{{ID: 8, Status: "failed"}}
+	if got := svc.PullCheckSummary(context.Background(), "demo", 1, "api", pr.Number); got != "failed" {
+		t.Fatal(got)
+	}
+	fake.runs = []ports.Run{{ID: 9, Status: "running"}}
+	if got := svc.PullCheckSummary(context.Background(), "demo", 1, "api", pr.Number); got != "running" {
+		t.Fatal(got)
+	}
+	fake.runs = []ports.Run{{ID: 10, Status: "unknown"}}
+	if got := svc.PullCheckSummary(context.Background(), "demo", 1, "api", pr.Number); got != "none" {
+		t.Fatal(got)
+	}
+	fake.runs = nil
+	if got := svc.PullCheckSummary(context.Background(), "demo", 1, "api", pr.Number); got != "none" {
+		t.Fatal(got)
+	}
+	if got := svc.PullCheckSummary(context.Background(), "demo", 1, "missing", 1); got != "none" {
+		t.Fatal(got)
+	}
 }
 
 type fakeChecks struct {
@@ -492,6 +521,21 @@ func TestPulls_AbandonActive(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := svc.AbandonPull(context.Background(), "demo", 1, "missing", pr.Number); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetPull(context.Background(), "demo", 1, "api", 999); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+	if _, err := svc.ListReviews(context.Background(), "demo", 1, "missing", pr.Number); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+	if _, err := svc.ListPullLinks(context.Background(), "demo", 1, "api", pr.Number); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ListPullLinks(context.Background(), "demo", 1, "api", 999); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+	if _, err := svc.PullDiff(context.Background(), "demo", 1, "api", pr.Number); err != nil {
 		t.Fatal(err)
 	}
 }

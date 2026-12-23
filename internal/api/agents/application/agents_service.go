@@ -220,3 +220,18 @@ func (s *AgentsService) CreateRegToken(ctx context.Context, projectKey string, u
 func (s *AgentsService) EnsureDefaultPool(ctx context.Context) (interfaces.Pool, error) {
 	return s.Agents.EnsureDefaultPool(ctx)
 }
+
+// ReclaimStale requeues jobs held by agents whose heartbeat timed out, then marks those agents offline.
+func (s *AgentsService) ReclaimStale(ctx context.Context, timeoutSec int) (int, error) {
+	if timeoutSec <= 0 {
+		timeoutSec = 90
+	}
+	n, err := s.Pipelines.RequeueRunsForStaleAgents(ctx, timeoutSec)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.Agents.MarkOfflineStale(ctx, timeoutSec); err != nil {
+		return n, err
+	}
+	return n, nil
+}

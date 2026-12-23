@@ -1,5 +1,6 @@
 "use client";
 
+import { HashText } from "@/components/HashText";
 import { ApiError, apiGet } from "@/lib/api/client";
 import { App, Empty, Select, Space, Table, Typography } from "antd";
 import Link from "next/link";
@@ -91,12 +92,20 @@ export default function RepoCommitsPage() {
             title: "SHA",
             dataIndex: "sha",
             width: 100,
-            render: (sha: string) => sha.slice(0, 7),
+            render: (sha: string) => (
+              <Link
+                href={`/p/${projectKey}/repos/${repo}/commits/${sha}${ref ? `?ref=${encodeURIComponent(ref)}` : ""}`}
+              >
+                {sha.slice(0, 7)}
+              </Link>
+            ),
           },
           {
             title: "消息",
             dataIndex: "message",
-            render: (msg: string) => msg.split("\n")[0],
+            render: (msg: string) => (
+              <HashText text={msg.split("\n")[0]} projectKey={projectKey} />
+            ),
           },
           { title: "作者", dataIndex: "author", width: 140 },
           {

@@ -14,9 +14,10 @@ import (
 
 type fakeRepos struct {
 	repos  map[string]ports.Repository // key: projectKey/name
-	perms  map[string]string           // key: repoID/userID → level
-	next   int64
-	absCfg string
+	perms       map[string]string // key: repoID/userID → level
+	commitLinks map[string][]int64
+	next        int64
+	absCfg      string
 }
 
 func newFakeRepos() *fakeRepos {
@@ -95,6 +96,14 @@ func (f *fakeRepos) DeleteRepoPermission(_ context.Context, repoID, userID int64
 	return nil
 }
 
+func (f *fakeRepos) SyncCommitWorkItemLinks(_ context.Context, projectID, repoID int64, sha string, workItemIDs []int64) error {
+	if f.commitLinks == nil {
+		f.commitLinks = map[string][]int64{}
+	}
+	f.commitLinks[fmt.Sprintf("%d:%s", repoID, sha)] = append([]int64{}, workItemIDs...)
+	return nil
+}
+
 func permKey(repoID, userID int64) string {
 	return fmt.Sprintf("%d/%d", repoID, userID)
 }
@@ -104,6 +113,8 @@ type fakeGit struct {
 	blobs     map[string]ports.BlobResult
 	commits   map[string][]ports.CommitInfo
 	branches  map[string][]ports.BranchInfo
+	bySHA     map[string]ports.CommitInfo
+	diffs     map[string]string
 	notFoundF bool
 }
 
@@ -113,6 +124,8 @@ func newFakeGit() *fakeGit {
 		blobs:    map[string]ports.BlobResult{},
 		commits:  map[string][]ports.CommitInfo{},
 		branches: map[string][]ports.BranchInfo{},
+		bySHA:    map[string]ports.CommitInfo{},
+		diffs:    map[string]string{},
 	}
 }
 
@@ -138,6 +151,30 @@ func (f *fakeGit) ListCommits(absPath, ref string, limit int) ([]ports.CommitInf
 
 func (f *fakeGit) ListBranches(absPath string) ([]ports.BranchInfo, error) {
 	return f.branches[absPath], nil
+}
+
+func (f *fakeGit) GetCommit(absPath, sha string) (ports.CommitInfo, error) {
+	for _, items := range f.commits {
+		for _, c := range items {
+			if c.SHA == sha {
+				return c, nil
+			}
+		}
+	}
+	if c, ok := f.bySHA[sha]; ok {
+		return c, nil
+	}
+	return ports.CommitInfo{}, errors.New("not found: " + sha)
+}
+
+func (f *fakeGit) CommitDiff(absPath, sha string) (string, error) {
+	if d, ok := f.diffs[sha]; ok {
+		return d, nil
+	}
+	if _, err := f.GetCommit(absPath, sha); err != nil {
+		return "", err
+	}
+	return "diff --git a/x b/x\n", nil
 }
 
 func (f *fakeGit) NotFound(err error) bool { return err != nil && err.Error()[:9] == "not found" }
@@ -243,5 +280,58 @@ func TestReposService_AuthErrors(t *testing.T) {
 	}
 	if _, _, err := svc2.Tree(context.Background(), "missing", 2, "x", "", ""); err != domain.ErrNotFound {
 		t.Fatal(err)
+	}
+}
+
+func TestReposService_CommitDetailAndLinks(t *testing.T) {
+	svc, fr, fg := newRepoTestService(t)
+	r, err := svc.Create(context.Background(), "demo", 1, "api", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs := fr.AbsPath(r.DiskPath)
+	sha := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	fg.bySHA[sha] = ports.CommitInfo{SHA: sha, Message: "fix #9"}
+	fg.diffs[sha] = "diff --git a/a b/a\n"
+	fg.commits[abs+sha] = []ports.CommitInfo{{SHA: sha, Message: "fix #9"}}
+
+	got, err := svc.GetCommit(context.Background(), "demo", 1, "api", sha)
+	if err != nil || got.SHA != sha {
+		t.Fatal(err, got)
+	}
+	diff, info, err := svc.CommitDiff(context.Background(), "demo", 1, "api", sha)
+	if err != nil || info.SHA != sha || diff == "" {
+		t.Fatal(err, diff, info)
+	}
+	if _, err := svc.GetCommit(context.Background(), "demo", 1, "api", "missing"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if err := svc.HandlePushedCommits(context.Background(), "demo", "api", map[string]string{"main": sha}); err != nil {
+		t.Fatal(err)
+	}
+	if ids := fr.commitLinks[fmt.Sprintf("%d:%s", r.ID, sha)]; len(ids) != 1 || ids[0] != 9 {
+		t.Fatal(fr.commitLinks)
+	}
+	if err := svc.HandlePushedCommits(context.Background(), "missing", "api", nil); err == nil {
+		t.Fatal("expected missing repo")
+	}
+	if _, err := svc.GetCommit(context.Background(), "demo", 1, "missing", sha); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.CommitDiff(context.Background(), "demo", 1, "api", "missing"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := svc.Branches(context.Background(), "demo", 1, "missing"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatal(err)
+	}
+	fg.branches[abs] = []ports.BranchInfo{{Name: "main", SHA: sha, IsHEAD: true}}
+	br, err := svc.Branches(context.Background(), "demo", 1, "api")
+	if err != nil || len(br) != 1 {
+		t.Fatal(err, br)
+	}
+
+	plain := NewReposService(newFakeRepos(), newFakeGit(), svc.Projects)
+	if plain.PRs != nil {
+		t.Fatal("expected nil PRs")
 	}
 }

@@ -275,9 +275,10 @@ func fmtInt(n int64) string {
 func (s *Store) listLinks(ctx context.Context, workItemID int64) ([]WorkItemLink, error) {
 	rows, err := s.db.QueryContext(ctx, `
 SELECT l.id, l.work_item_id, l.link_type, l.target_id, l.repo_id, l.created_at,
-       COALESCE(w.title,'')
+       COALESCE(w.title,''), COALESCE(r.name,'')
 FROM work_item_links l
 LEFT JOIN work_items w ON l.link_type = 'work_item' AND w.id = CAST(l.target_id AS UNSIGNED)
+LEFT JOIN repositories r ON r.id = l.repo_id
 WHERE l.work_item_id = ?
 ORDER BY l.id`, workItemID)
 	if err != nil {
@@ -289,7 +290,7 @@ ORDER BY l.id`, workItemID)
 	for rows.Next() {
 		var l WorkItemLink
 		var repoID sql.NullInt64
-		if err := rows.Scan(&l.ID, &l.WorkItemID, &l.LinkType, &l.TargetID, &repoID, &l.CreatedAt, &l.Title); err != nil {
+		if err := rows.Scan(&l.ID, &l.WorkItemID, &l.LinkType, &l.TargetID, &repoID, &l.CreatedAt, &l.Title, &l.RepoName); err != nil {
 			return nil, err
 		}
 		if repoID.Valid {
@@ -393,6 +394,97 @@ INSERT INTO iterations (project_id, name, start_date, end_date) VALUES (?, ?, ?,
 		}
 	}
 	return Iteration{ID: id, ProjectID: projectID, Name: name}, nil
+}
+
+func (s *Store) updateIteration(ctx context.Context, projectID, id int64, name *string, start, end *string) (Iteration, error) {
+	curList, err := s.listIterations(ctx, projectID)
+	if err != nil {
+		return Iteration{}, err
+	}
+	var cur *Iteration
+	for i := range curList {
+		if curList[i].ID == id {
+			cur = &curList[i]
+			break
+		}
+	}
+	if cur == nil {
+		return Iteration{}, domain.ErrNotFound
+	}
+	newName := cur.Name
+	if name != nil {
+		newName = strings.TrimSpace(*name)
+		if newName == "" {
+			return Iteration{}, domain.ErrInvalidInput
+		}
+	}
+	startVal, endVal := any(nil), any(nil)
+	if cur.StartDate != nil {
+		if t, err := time.Parse("2006-01-02", *cur.StartDate); err == nil {
+			startVal = t
+		}
+	}
+	if cur.EndDate != nil {
+		if t, err := time.Parse("2006-01-02", *cur.EndDate); err == nil {
+			endVal = t
+		}
+	}
+	if start != nil {
+		if *start == "" {
+			startVal = nil
+		} else {
+			t, err := time.Parse("2006-01-02", *start)
+			if err != nil {
+				return Iteration{}, domain.ErrInvalidInput
+			}
+			startVal = t
+		}
+	}
+	if end != nil {
+		if *end == "" {
+			endVal = nil
+		} else {
+			t, err := time.Parse("2006-01-02", *end)
+			if err != nil {
+				return Iteration{}, domain.ErrInvalidInput
+			}
+			endVal = t
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `
+UPDATE iterations SET name=?, start_date=?, end_date=? WHERE project_id=? AND id=?`,
+		newName, startVal, endVal, projectID, id); err != nil {
+		return Iteration{}, err
+	}
+	list, err := s.listIterations(ctx, projectID)
+	if err != nil {
+		return Iteration{}, err
+	}
+	for _, it := range list {
+		if it.ID == id {
+			return it, nil
+		}
+	}
+	return Iteration{}, domain.ErrNotFound
+}
+
+func (s *Store) updateVersion(ctx context.Context, projectID, id int64, name string) (Version, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Version{}, domain.ErrInvalidInput
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE versions SET name=? WHERE project_id=? AND id=?`, name, projectID, id)
+	if err != nil {
+		if strings.Contains(err.Error(), "Duplicate") || strings.Contains(err.Error(), "1062") {
+			return Version{}, domain.ErrConflict
+		}
+		return Version{}, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return Version{}, domain.ErrNotFound
+	}
+	return Version{ID: id, ProjectID: projectID, Name: name}, nil
 }
 
 func (s *Store) listVersions(ctx context.Context, projectID int64) ([]Version, error) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { ApiError, apiGet, apiSend } from "@/lib/api/client";
+import { formatDuration } from "@/lib/format";
 import {
   App,
   Button,
@@ -37,6 +38,7 @@ type Run = {
   commitSha: string;
   branch: string;
   startedAt?: string;
+  finishedAt?: string;
   createdAt: string;
 };
 
@@ -120,7 +122,13 @@ export default function PipelinesPage() {
         {
           title: "开始时间",
           dataIndex: "startedAt",
-          render: (v: string | undefined, row: Run) => v || row.createdAt,
+          render: (v: string | undefined, row: Run) =>
+            new Date(v || row.createdAt).toLocaleString(),
+        },
+        {
+          title: "时长",
+          render: (_: unknown, row: Run) =>
+            formatDuration(row.startedAt, row.finishedAt, row.createdAt),
         },
       ]}
       dataSource={runs}

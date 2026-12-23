@@ -62,6 +62,27 @@ func TestPipelinesService_ManualAndUI(t *testing.T) {
 	if _, _, err := svc.GetArtifact(context.Background(), "demo", 1, 999); err != domain.ErrNotFound {
 		t.Fatal(err)
 	}
+
+	canceled, err := svc.CancelRun(context.Background(), "demo", 1, run.ID)
+	if err != nil || canceled.Status != "canceled" {
+		t.Fatal(err, canceled)
+	}
+	if _, err := svc.CancelRun(context.Background(), "demo", 1, run.ID); err != domain.ErrConflict {
+		t.Fatal(err)
+	}
+	again, err := svc.Rerun(context.Background(), "demo", 1, run.ID)
+	if err != nil || again.ID == run.ID || again.Status != "queued" {
+		t.Fatal(err, again)
+	}
+	if _, err := svc.Rerun(context.Background(), "demo", 1, 999); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+	if _, err := svc.ExpireArtifacts(context.Background(), 14); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CancelRun(context.Background(), "missing", 1, run.ID); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
 }
 
 func TestPipelinesService_HandlePushAndChecks(t *testing.T) {

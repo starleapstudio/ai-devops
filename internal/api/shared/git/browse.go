@@ -22,11 +22,14 @@ var (
 )
 
 type TreeEntry struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-	Type string `json:"type"` // tree | blob
-	Mode string `json:"mode"`
-	Size int64  `json:"size,omitempty"`
+	Name              string     `json:"name"`
+	Path              string     `json:"path"`
+	Type              string     `json:"type"` // tree | blob
+	Mode              string     `json:"mode"`
+	Size              int64      `json:"size,omitempty"`
+	LastCommitSHA     string     `json:"lastCommitSha,omitempty"`
+	LastCommitMessage string     `json:"lastCommitMessage,omitempty"`
+	LastCommitTime    *time.Time `json:"lastCommitTime,omitempty"`
 }
 
 type BlobResult struct {
@@ -211,13 +214,22 @@ func ListTree(absPath, refName, dirPath string) ([]TreeEntry, error) {
 				size = blob.Size
 			}
 		}
-		out = append(out, TreeEntry{
+		entry := TreeEntry{
 			Name: e.Name,
 			Path: full,
 			Type: typ,
 			Mode: e.Mode.String(),
 			Size: size,
-		})
+		}
+		if sha, msg, when, err := lastCommitForPath(absPath, hash.String(), full); err == nil && sha != "" {
+			entry.LastCommitSHA = sha
+			entry.LastCommitMessage = msg
+			if !when.IsZero() {
+				t := when
+				entry.LastCommitTime = &t
+			}
+		}
+		out = append(out, entry)
 	}
 	if out == nil {
 		out = []TreeEntry{}
@@ -269,6 +281,33 @@ func ReadBlob(absPath, refName, filePath string) (BlobResult, error) {
 	res.Content = string(data)
 	res.ContentType = "text/plain"
 	return res, nil
+}
+
+// GetCommit returns metadata for a single commit SHA (full or unique prefix via resolve).
+func GetCommit(absPath, sha string) (CommitInfo, error) {
+	sha = strings.TrimSpace(sha)
+	if sha == "" {
+		return CommitInfo{}, fmt.Errorf("%w: empty sha", ErrNotFound)
+	}
+	repo, err := openRepo(absPath)
+	if err != nil {
+		return CommitInfo{}, err
+	}
+	hash, err := resolveRef(repo, sha)
+	if err != nil {
+		return CommitInfo{}, err
+	}
+	c, err := repo.CommitObject(hash)
+	if err != nil {
+		return CommitInfo{}, fmt.Errorf("%w: %s", ErrNotFound, sha)
+	}
+	return CommitInfo{
+		SHA:     c.Hash.String(),
+		Message: strings.TrimSpace(c.Message),
+		Author:  c.Author.Name,
+		Email:   c.Author.Email,
+		Time:    c.Author.When,
+	}, nil
 }
 
 func cleanPath(p string) string {

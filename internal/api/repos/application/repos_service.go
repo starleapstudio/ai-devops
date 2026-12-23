@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/starleapstudio/ai-devops/internal/api/shared/domain"
+	domainboards "github.com/starleapstudio/ai-devops/internal/api/boards/domain"
 	projapp "github.com/starleapstudio/ai-devops/internal/api/projects/application"
 	interfaces "github.com/starleapstudio/ai-devops/internal/api/shared/ports"
 )
@@ -102,6 +103,66 @@ func (s *ReposService) Commits(ctx context.Context, projectKey string, userID in
 	ref = s.resolveRef(repo, ref)
 	items, err := s.Git.ListCommits(s.Repos.AbsPath(repo.DiskPath), ref, limit)
 	return items, ref, err
+}
+
+func (s *ReposService) GetCommit(ctx context.Context, projectKey string, userID int64, name, sha string) (interfaces.CommitInfo, error) {
+	repo, err := s.GetByName(ctx, projectKey, userID, name)
+	if err != nil {
+		return interfaces.CommitInfo{}, err
+	}
+	info, err := s.Git.GetCommit(s.Repos.AbsPath(repo.DiskPath), sha)
+	if err != nil && s.Git.NotFound(err) {
+		return interfaces.CommitInfo{}, domain.ErrNotFound.Wrap(err)
+	}
+	if err != nil {
+		return interfaces.CommitInfo{}, domain.ErrNotFound.Wrap(err)
+	}
+	return info, nil
+}
+
+func (s *ReposService) CommitDiff(ctx context.Context, projectKey string, userID int64, name, sha string) (string, interfaces.CommitInfo, error) {
+	info, err := s.GetCommit(ctx, projectKey, userID, name, sha)
+	if err != nil {
+		return "", interfaces.CommitInfo{}, err
+	}
+	repo, err := s.GetByName(ctx, projectKey, userID, name)
+	if err != nil {
+		return "", interfaces.CommitInfo{}, err
+	}
+	diff, err := s.Git.CommitDiff(s.Repos.AbsPath(repo.DiskPath), info.SHA)
+	if err != nil && s.Git.NotFound(err) {
+		return "", interfaces.CommitInfo{}, domain.ErrNotFound.Wrap(err)
+	}
+	return diff, info, err
+}
+
+// HandlePushedCommits parses #ids in recent commit messages after a push and writes commit links.
+// Linking does not change work-item state.
+func (s *ReposService) HandlePushedCommits(ctx context.Context, projectKey, repoName string, branchTips map[string]string) error {
+	repo, err := s.Repos.GetByProjectKeyAndName(ctx, projectKey, repoName)
+	if err != nil {
+		return err
+	}
+	abs := s.Repos.AbsPath(repo.DiskPath)
+	seen := map[string]struct{}{}
+	for _, sha := range branchTips {
+		commits, err := s.Git.ListCommits(abs, sha, 100)
+		if err != nil {
+			continue
+		}
+		for _, c := range commits {
+			if _, ok := seen[c.SHA]; ok {
+				continue
+			}
+			seen[c.SHA] = struct{}{}
+			ids := domainboards.ParseHashIDs(c.Message)
+			if len(ids) == 0 {
+				continue
+			}
+			_ = s.Repos.SyncCommitWorkItemLinks(ctx, repo.ProjectID, repo.ID, c.SHA, ids)
+		}
+	}
+	return nil
 }
 
 func (s *ReposService) Branches(ctx context.Context, projectKey string, userID int64, name string) ([]interfaces.BranchInfo, error) {

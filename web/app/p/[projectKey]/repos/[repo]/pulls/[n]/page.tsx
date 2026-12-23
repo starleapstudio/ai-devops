@@ -1,7 +1,10 @@
 "use client";
 
+import { DiffView } from "@/components/DiffView";
 import { HashText } from "@/components/HashText";
+import { useProjectRole } from "@/hooks/useProjectRole";
 import { ApiError, apiGet, apiSend } from "@/lib/api/client";
+import { READER_HINT } from "@/lib/format";
 import {
   Alert,
   App,
@@ -15,6 +18,7 @@ import {
   Space,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
 import Link from "next/link";
@@ -30,11 +34,15 @@ type Pull = {
   authorName: string;
   status: string;
   mergeCommitSha?: string;
+  assigneeIds?: number[];
   updatedAt: string;
 };
 
+type Member = { userId: number; displayName: string; username: string };
+
 type Review = {
   id: number;
+  reviewerId?: number;
   reviewerName: string;
   state: string;
   body: string;
@@ -79,6 +87,7 @@ export default function PullDetailPage() {
   const router = useRouter();
   const { message, modal } = App.useApp();
   const number = Number(n);
+  const { writable } = useProjectRole(projectKey);
 
   const [pr, setPr] = useState<Pull | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -90,11 +99,12 @@ export default function PullDetailPage() {
   const [busy, setBusy] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewForm] = Form.useForm();
+  const [members, setMembers] = useState<Member[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [pull, revs, ln, df, ck] = await Promise.all([
+      const [pull, revs, ln, df, ck, mems] = await Promise.all([
         apiGet<Pull>(`/api/v1/projects/${projectKey}/repos/${repo}/pulls/${number}`),
         apiGet<{ items: Review[] }>(
           `/api/v1/projects/${projectKey}/repos/${repo}/pulls/${number}/reviews`,
@@ -108,6 +118,7 @@ export default function PullDetailPage() {
         apiGet<{ commitSha: string; items: CheckRun[] }>(
           `/api/v1/projects/${projectKey}/repos/${repo}/pulls/${number}/checks`,
         ),
+        apiGet<{ items: Member[] }>(`/api/v1/projects/${projectKey}/members`),
       ]);
       setPr(pull);
       setReviews(revs.items || []);
@@ -115,6 +126,7 @@ export default function PullDetailPage() {
       setDiff(df.diff || "");
       setChecks(ck.items || []);
       setCheckSha(ck.commitSha || "");
+      setMembers(mems.items || []);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         router.replace("/login");
@@ -131,6 +143,8 @@ export default function PullDetailPage() {
   }, [load]);
 
   const active = pr?.status === "active";
+  const canAct = Boolean(active && writable);
+  const actHint = !writable ? READER_HINT : !active ? "仅活动中的拉取请求可操作" : undefined;
 
   const onMerge = () => {
     modal.confirm({
@@ -224,19 +238,34 @@ export default function PullDetailPage() {
             <Typography.Text code>
               {pr.sourceBranch} → {pr.targetBranch}
             </Typography.Text>
-            {pr.mergeCommitSha ? ` · ${pr.mergeCommitSha.slice(0, 7)}` : null}
+            {pr.mergeCommitSha ? (
+              <>
+                {" · "}
+                <Link
+                  href={`/p/${projectKey}/repos/${repo}/commits/${pr.mergeCommitSha}`}
+                >
+                  {pr.mergeCommitSha.slice(0, 7)}
+                </Link>
+              </>
+            ) : null}
           </Typography.Text>
         </div>
         <Space>
-          <Button disabled={!active || busy} onClick={() => setReviewOpen(true)}>
-            审阅
-          </Button>
-          <Button type="primary" disabled={!active || busy} loading={busy} onClick={onMerge}>
-            变基并快进合并
-          </Button>
-          <Button danger disabled={!active || busy} onClick={onAbandon}>
-            放弃
-          </Button>
+          <Tooltip title={actHint}>
+            <Button disabled={!canAct || busy} onClick={() => setReviewOpen(true)}>
+              审阅
+            </Button>
+          </Tooltip>
+          <Tooltip title={actHint}>
+            <Button type="primary" disabled={!canAct || busy} loading={busy} onClick={onMerge}>
+              变基并快进合并
+            </Button>
+          </Tooltip>
+          <Tooltip title={actHint}>
+            <Button danger disabled={!canAct || busy} onClick={onAbandon}>
+              放弃
+            </Button>
+          </Tooltip>
         </Space>
       </Space>
 
@@ -291,17 +320,7 @@ export default function PullDetailPage() {
                 key: "files",
                 label: "文件",
                 children: diff ? (
-                  <pre
-                    style={{
-                      background: "#f5f5f5",
-                      padding: 12,
-                      overflow: "auto",
-                      maxHeight: 560,
-                      fontSize: 12,
-                    }}
-                  >
-                    {diff}
-                  </pre>
+                  <DiffView diff={diff} />
                 ) : (
                   <Empty description="无变更或无法计算 diff" />
                 ),
@@ -313,7 +332,10 @@ export default function PullDetailPage() {
                   <div>
                     {checkSha ? (
                       <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
-                        源分支 tip：{checkSha.slice(0, 7)}
+                        源分支 tip：{" "}
+                        <Link href={`/p/${projectKey}/repos/${repo}/commits/${checkSha}`}>
+                          {checkSha.slice(0, 7)}
+                        </Link>
                       </Typography.Paragraph>
                     ) : null}
                     <List
@@ -352,7 +374,41 @@ export default function PullDetailPage() {
           />
         </div>
         <div style={{ width: 260, flexShrink: 0 }}>
-          <Typography.Title level={5}>关联工作项</Typography.Title>
+          <Typography.Title level={5}>审阅人</Typography.Title>
+          <List
+            size="small"
+            locale={{ emptyText: "未指定审阅人" }}
+            dataSource={(pr.assigneeIds || []).map((id) => {
+              const m = members.find((x) => x.userId === id);
+              const latest = [...reviews]
+                .reverse()
+                .find(
+                  (r) =>
+                    r.reviewerId === id ||
+                    r.reviewerName === (m?.displayName || m?.username),
+                );
+              return {
+                id,
+                name: m?.displayName || m?.username || `用户 ${id}`,
+                state: latest?.state,
+              };
+            })}
+            renderItem={(item) => (
+              <List.Item>
+                <Space>
+                  <span>{item.name}</span>
+                  {item.state ? (
+                    <Tag color={reviewColor[item.state] || "default"}>{item.state}</Tag>
+                  ) : (
+                    <Typography.Text type="secondary">待审阅</Typography.Text>
+                  )}
+                </Space>
+              </List.Item>
+            )}
+          />
+          <Typography.Title level={5} style={{ marginTop: 16 }}>
+            关联工作项
+          </Typography.Title>
           <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
             关联不会自动更改状态
           </Typography.Paragraph>

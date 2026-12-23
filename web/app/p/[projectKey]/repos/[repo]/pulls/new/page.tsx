@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 type Branch = { name: string };
 type Repo = { defaultBranch: string };
 type Pull = { number: number };
+type Member = { userId: number; displayName: string; username: string };
 
 export default function NewPullPage() {
   const { projectKey, repo } = useParams<{ projectKey: string; repo: string }>();
@@ -16,6 +17,7 @@ export default function NewPullPage() {
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
@@ -25,6 +27,10 @@ export default function NewPullPage() {
         `/api/v1/projects/${projectKey}/repos/${repo}/branches`,
       );
       setBranches(br.items || []);
+      const mem = await apiGet<{ items: Member[] }>(
+        `/api/v1/projects/${projectKey}/members`,
+      );
+      setMembers(mem.items || []);
       form.setFieldsValue({
         targetBranch: m.defaultBranch || "main",
       });
@@ -46,6 +52,7 @@ export default function NewPullPage() {
     targetBranch: string;
     title: string;
     description?: string;
+    assigneeIds?: number[];
   }) => {
     setSubmitting(true);
     try {
@@ -57,6 +64,7 @@ export default function NewPullPage() {
           description: values.description || "",
           sourceBranch: values.sourceBranch,
           targetBranch: values.targetBranch,
+          assigneeIds: values.assigneeIds || [],
         },
       );
       message.success("拉取请求已创建");
@@ -92,6 +100,18 @@ export default function NewPullPage() {
           extra="鼓励写 #编号；关联不会自动改工作项状态"
         >
           <Input.TextArea rows={6} placeholder="Fixes #123" />
+        </Form.Item>
+        <Form.Item label="审阅人 / 指派人" name="assigneeIds">
+          <Select
+            mode="multiple"
+            allowClear
+            optionFilterProp="label"
+            options={members.map((m) => ({
+              value: m.userId,
+              label: m.displayName || m.username,
+            }))}
+            placeholder="可选"
+          />
         </Form.Item>
         <Button type="primary" htmlType="submit" loading={submitting}>
           创建

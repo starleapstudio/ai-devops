@@ -44,6 +44,8 @@ docker compose up -d --build
 
 验收测试（PyTest AT，不含浏览器 UI）见 [docs/acceptance-tests.md](docs/acceptance-tests.md)。
 
+运维： [docs/backup.md](docs/backup.md) · [docs/tls.md](docs/tls.md) · [docs/checklist.md](docs/checklist.md)
+
 ### Agent 不在默认 Compose
 
 生产/日常请安装二进制（见 [docs/agent-install.md](docs/agent-install.md)）。

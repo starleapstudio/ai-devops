@@ -62,6 +62,63 @@ func (f *FakePipes) CreateManualRun(ctx context.Context, projectID, pipelineID i
 	return f.CreateTriggeredRun(ctx, projectID, pipelineID, "manual", branch, "abc1234deadbeef")
 }
 
+func (f *FakePipes) CancelRun(_ context.Context, projectID, runID int64) (interfaces.Run, error) {
+	r, err := f.GetRun(context.Background(), projectID, runID)
+	if err != nil {
+		return interfaces.Run{}, err
+	}
+	if r.Status != "queued" && r.Status != "running" {
+		return interfaces.Run{}, domain.ErrConflict
+	}
+	r.Status = "canceled"
+	now := time.Now()
+	r.FinishedAt = &now
+	f.Runs[runID] = r
+	return r, nil
+}
+
+func (f *FakePipes) Rerun(ctx context.Context, projectID, runID int64) (interfaces.Run, error) {
+	prev, err := f.GetRun(ctx, projectID, runID)
+	if err != nil {
+		return interfaces.Run{}, err
+	}
+	return f.CreateTriggeredRun(ctx, projectID, prev.PipelineID, "manual", prev.Branch, prev.CommitSHA)
+}
+
+func (f *FakePipes) ExpireArtifacts(_ context.Context, ttlDays int) (int, error) {
+	if ttlDays <= 0 {
+		return 0, nil
+	}
+	n := 0
+	cutoff := time.Now().Add(-time.Duration(ttlDays) * 24 * time.Hour)
+	for runID, arts := range f.Arts {
+		kept := arts[:0]
+		for _, a := range arts {
+			if a.CreatedAt.Before(cutoff) {
+				n++
+				continue
+			}
+			kept = append(kept, a)
+		}
+		f.Arts[runID] = kept
+	}
+	return n, nil
+}
+
+func (f *FakePipes) RequeueRunsForStaleAgents(_ context.Context, _ int) (int, error) {
+	n := 0
+	for id, r := range f.Runs {
+		if r.Status == "running" {
+			r.Status = "queued"
+			r.AgentID = nil
+			r.StartedAt = nil
+			f.Runs[id] = r
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (f *FakePipes) CreateTriggeredRun(_ context.Context, projectID, pipelineID int64, trigger, branch, commitSHA string) (interfaces.Run, error) {
 	p, ok := f.Pipelines[pipelineID]
 	if !ok || p.ProjectID != projectID {
@@ -330,6 +387,20 @@ func (f *FakeAgents) Heartbeat(_ context.Context, agentID int64, status string) 
 	now := time.Now()
 	a.LastHeartbeatAt = &now
 	f.Agents[agentID] = a
+	return nil
+}
+
+func (f *FakeAgents) MarkOfflineStale(_ context.Context, timeoutSec int) error {
+	cutoff := time.Now().Add(-time.Duration(timeoutSec) * time.Second)
+	for id, a := range f.Agents {
+		if a.Status != "online" && a.Status != "busy" {
+			continue
+		}
+		if a.LastHeartbeatAt == nil || a.LastHeartbeatAt.Before(cutoff) {
+			a.Status = "offline"
+			f.Agents[id] = a
+		}
+	}
 	return nil
 }
 

@@ -14,6 +14,8 @@
 
 卷：`maria_data` · `git_data` · `artifact_data`（另有 caddy 数据卷）。Git SSH 主机密钥落在 `git_data` 的 `ssh_host_ed25519_key`。
 
+备份 / 恢复见 [backup.md](backup.md)。默认入口是 HTTP；HTTPS 见 [tls.md](tls.md)。
+
 SSH clone URL 示例：`ssh://git@localhost:2222/{projectKey}/{repo}.git`。详见 [git-ssh.md](git-ssh.md)。
 
 ## 常用命令

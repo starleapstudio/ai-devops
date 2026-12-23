@@ -213,9 +213,16 @@ func (h *Handlers) ListLinks(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(items))
 	for _, l := range items {
-		out = append(out, map[string]any{
+		item := map[string]any{
 			"id": l.ID, "workItemId": l.WorkItemID, "linkType": l.LinkType, "targetId": l.TargetID, "title": l.Title,
-		})
+		}
+		if l.RepoID != nil {
+			item["repoId"] = *l.RepoID
+		}
+		if l.RepoName != "" {
+			item["repoName"] = l.RepoName
+		}
+		out = append(out, item)
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"items": out})
 }
@@ -275,7 +282,35 @@ func (h *Handlers) CreateIteration(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, map[string]any{"id": it.ID, "name": it.Name})
+	httpx.JSON(w, http.StatusCreated, iterationView{ID: it.ID, Name: it.Name, StartDate: it.StartDate, EndDate: it.EndDate})
+}
+
+func (h *Handlers) PatchIteration(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
+		return
+	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
+		return
+	}
+	var req struct {
+		Name      *string `json:"name"`
+		StartDate *string `json:"startDate"`
+		EndDate   *string `json:"endDate"`
+	}
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
+		return
+	}
+	it, err := h.Svc.UpdateIteration(r.Context(), h.key(r), uid, id, req.Name, req.StartDate, req.EndDate)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, iterationView{ID: it.ID, Name: it.Name, StartDate: it.StartDate, EndDate: it.EndDate})
 }
 
 func (h *Handlers) ListVersions(w http.ResponseWriter, r *http.Request) {
@@ -310,7 +345,33 @@ func (h *Handlers) CreateVersion(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusCreated, map[string]any{"id": v.ID, "name": v.Name})
+	httpx.JSON(w, http.StatusCreated, versionView{ID: v.ID, Name: v.Name})
+}
+
+func (h *Handlers) PatchVersion(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
+		return
+	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := httpx.DecodeJSON(r, &req); err != nil {
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
+		return
+	}
+	v, err := h.Svc.UpdateVersion(r.Context(), h.key(r), uid, id, req.Name)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, versionView{ID: v.ID, Name: v.Name})
 }
 
 func (h *Handlers) Routes(r chi.Router, mw *auth.Middleware) {
@@ -324,7 +385,9 @@ func (h *Handlers) Routes(r chi.Router, mw *auth.Middleware) {
 		pr.Post("/projects/{key}/parse-refs", h.ParseRefs)
 		pr.Get("/projects/{key}/iterations", h.ListIterations)
 		pr.Post("/projects/{key}/iterations", h.CreateIteration)
+		pr.Patch("/projects/{key}/iterations/{id}", h.PatchIteration)
 		pr.Get("/projects/{key}/versions", h.ListVersions)
 		pr.Post("/projects/{key}/versions", h.CreateVersion)
+		pr.Patch("/projects/{key}/versions/{id}", h.PatchVersion)
 	})
 }

@@ -92,6 +92,32 @@ func (s *PipelinesService) ReadRunLog(ctx context.Context, projectKey string, us
 	return s.Pipelines.ReadStepLog(ctx, runID, step)
 }
 
+// CancelRun cancels a queued or running pipeline run. Requires developer/admin.
+func (s *PipelinesService) CancelRun(ctx context.Context, projectKey string, userID, runID int64) (interfaces.Run, error) {
+	p, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
+	if err != nil {
+		return interfaces.Run{}, err
+	}
+	return s.Pipelines.CancelRun(ctx, p.ID, runID)
+}
+
+// Rerun queues a new run with the same pipeline, branch, and commit SHA.
+func (s *PipelinesService) Rerun(ctx context.Context, projectKey string, userID, runID int64) (interfaces.Run, error) {
+	p, err := s.Projects.RequireRole(ctx, projectKey, userID, true)
+	if err != nil {
+		return interfaces.Run{}, err
+	}
+	if _, err := s.Pipelines.GetRun(ctx, p.ID, runID); err != nil {
+		return interfaces.Run{}, err
+	}
+	return s.Pipelines.Rerun(ctx, p.ID, runID)
+}
+
+// ExpireArtifacts removes artifacts older than ttlDays. Used by the maintenance loop.
+func (s *PipelinesService) ExpireArtifacts(ctx context.Context, ttlDays int) (int, error) {
+	return s.Pipelines.ExpireArtifacts(ctx, ttlDays)
+}
+
 // GetArtifact returns artifact metadata + absolute path for download.
 func (s *PipelinesService) GetArtifact(ctx context.Context, projectKey string, userID, artifactID int64) (interfaces.Artifact, string, error) {
 	p, err := s.Projects.GetForUser(ctx, projectKey, userID)

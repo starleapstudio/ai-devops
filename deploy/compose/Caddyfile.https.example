@@ -1,0 +1,32 @@
+# 复制为 Caddyfile 并替换域名后启用 HTTPS。
+# 默认仓库 Caddyfile 仍为 auto_https off + :80，便于内网测试。
+#
+#   cp deploy/compose/Caddyfile.https.example deploy/compose/Caddyfile
+#   # 编辑域名
+#   同步 .env：APP_BASE_URL=https://devops.example.com
+#
+# 宿主机需放行 80/443。Caddy 会申请 Let's Encrypt 证书。
+
+devops.example.com {
+	encode gzip
+
+	handle /git/* {
+		reverse_proxy api:8080
+	}
+
+	handle /agent/* {
+		reverse_proxy api:8080
+	}
+
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle /healthz {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

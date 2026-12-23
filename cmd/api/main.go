@@ -102,6 +102,8 @@ func main() {
 		log.Printf("ensure default agent pool: %v", err)
 	}
 
+	go runMaintenance(ctx, cfg, pipeSvc, agentSvc)
+
 	// --- inbound adapters (depend on application services only) ---
 	authMW := &auth.Middleware{Auth: authSvc, Session: sessions}
 	authH := &auth.Handlers{Auth: authSvc, Session: sessions}
@@ -118,7 +120,7 @@ func main() {
 		Repos:    repoPathAdapter{repo: repoRepo},
 		ACL:      repoRepo,
 		Agents:   agentH,
-		Push:     pushTriggerAdapter{pipes: pipeSvc, repos: repoRepo},
+		Push:     pushTriggerAdapter{pipes: pipeSvc, repos: repoRepo, links: repoSvc},
 		Tips:     tipReaderAdapter{},
 	}
 
@@ -188,7 +190,7 @@ func main() {
 			Git: &gitssh.Handler{
 				Auth:  gitSSHAuthAdapter{svc: authSvc},
 				Repos: gitSSHReposAdapter{svc: repoSvc},
-				Push:  pushTriggerAdapter{pipes: pipeSvc, repos: repoRepo},
+				Push:  pushTriggerAdapter{pipes: pipeSvc, repos: repoRepo, links: repoSvc},
 				Tips:  tipReaderAdapter{},
 			},
 		}
@@ -276,6 +278,7 @@ func (tipReaderAdapter) BranchTips(absPath string) (map[string]string, error) {
 type pushTriggerAdapter struct {
 	pipes *pipeapp.PipelinesService
 	repos interfaces.RepoRepository
+	links *repoapp.ReposService
 }
 
 func (a pushTriggerAdapter) OnGitPush(ctx context.Context, projectKey, repoName string, branchTips map[string]string) {
@@ -283,6 +286,11 @@ func (a pushTriggerAdapter) OnGitPush(ctx context.Context, projectKey, repoName 
 	if err != nil {
 		log.Printf("push trigger: repo %s/%s: %v", projectKey, repoName, err)
 		return
+	}
+	if a.links != nil {
+		if err := a.links.HandlePushedCommits(ctx, projectKey, repoName, branchTips); err != nil {
+			log.Printf("push commit links: %s/%s: %v", projectKey, repoName, err)
+		}
 	}
 	for branch, sha := range branchTips {
 		runs, err := a.pipes.HandlePush(ctx, repo.ProjectID, repo.ID, branch, sha)
@@ -292,6 +300,56 @@ func (a pushTriggerAdapter) OnGitPush(ctx context.Context, projectKey, repoName 
 		}
 		if len(runs) > 0 {
 			log.Printf("push trigger: %s/%s %s → %d run(s)", projectKey, repoName, branch, len(runs))
+		}
+	}
+}
+
+func runMaintenance(ctx context.Context, cfg config.Config, pipes *pipeapp.PipelinesService, agents *agentapp.AgentsService) {
+	interval := time.Duration(cfg.MaintenanceIntervalS) * time.Second
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
+	gcEvery := time.Duration(cfg.GitGCIntervalHours) * time.Hour
+	if gcEvery <= 0 {
+		gcEvery = 24 * time.Hour
+	}
+	artEvery := time.Duration(cfg.ArtifactCleanupEveryS) * time.Second
+	if artEvery <= 0 {
+		artEvery = time.Hour
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	var lastGC, lastArt time.Time
+	runOnce := func() {
+		if n, err := agents.ReclaimStale(ctx, cfg.AgentHeartbeatTimeoutS); err != nil {
+			log.Printf("heartbeat reclaim: %v", err)
+		} else if n > 0 {
+			log.Printf("heartbeat reclaim: requeued %d run(s)", n)
+		}
+		if lastArt.IsZero() || time.Since(lastArt) >= artEvery {
+			if n, err := pipes.ExpireArtifacts(ctx, cfg.ArtifactTTLDays); err != nil {
+				log.Printf("artifact ttl: %v", err)
+			} else if n > 0 {
+				log.Printf("artifact ttl: removed %d artifact(s)", n)
+			}
+			lastArt = time.Now()
+		}
+		if lastGC.IsZero() || time.Since(lastGC) >= gcEvery {
+			if n, err := gitrepo.GCAll(cfg.GitDataDir); err != nil {
+				log.Printf("git gc: %v", err)
+			} else if n > 0 {
+				log.Printf("git gc: %d repo(s)", n)
+			}
+			lastGC = time.Now()
+		}
+	}
+	runOnce()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runOnce()
 		}
 	}
 }

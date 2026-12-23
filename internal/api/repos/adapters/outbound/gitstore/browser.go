@@ -31,6 +31,14 @@ func (Browser) ListBranches(absPath string) ([]interfaces.BranchInfo, error) {
 	return gitrepo.ListBranches(absPath)
 }
 
+func (Browser) GetCommit(absPath, sha string) (interfaces.CommitInfo, error) {
+	return gitrepo.GetCommit(absPath, sha)
+}
+
+func (Browser) CommitDiff(absPath, sha string) (string, error) {
+	return gitrepo.CommitDiff(absPath, sha)
+}
+
 // NotFound reports whether err maps to a 404 for browsing responses.
 func (Browser) NotFound(err error) bool {
 	return errors.Is(err, gitrepo.ErrNotFound)

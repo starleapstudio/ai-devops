@@ -150,7 +150,21 @@ export default function UserSettingsPage() {
                         render: (scopes: string[]) =>
                           (scopes || []).map((s) => <Tag key={s}>{s}</Tag>),
                       },
-                      { title: "创建时间", dataIndex: "createdAt" },
+                      {
+                        title: "过期",
+                        dataIndex: "expiresAt",
+                        render: (t?: string) => (t ? new Date(t).toLocaleString() : "永不过期"),
+                      },
+                      {
+                        title: "最后使用",
+                        dataIndex: "lastUsedAt",
+                        render: (t?: string) => (t ? new Date(t).toLocaleString() : "—"),
+                      },
+                      {
+                        title: "创建时间",
+                        dataIndex: "createdAt",
+                        render: (t: string) => new Date(t).toLocaleString(),
+                      },
                       {
                         title: "操作",
                         render: (_: unknown, row: PAT) => (
@@ -301,17 +315,21 @@ export default function UserSettingsPage() {
           initialValues={{
             scopes: "repo:read,repo:write,pipeline:run",
           }}
-          onFinish={async (values: { name: string; scopes: string }) => {
+          onFinish={async (values: { name: string; scopes: string; expiresAt?: string }) => {
             setCreating(true);
             try {
               const scopes = values.scopes
                 .split(",")
                 .map((s) => s.trim())
                 .filter(Boolean);
-              const created = await apiSend<CreatedPAT>("/api/v1/me/pats", "POST", {
+              const body: { name: string; scopes: string[]; expiresAt?: string } = {
                 name: values.name,
                 scopes,
-              });
+              };
+              if (values.expiresAt) {
+                body.expiresAt = new Date(values.expiresAt).toISOString();
+              }
+              const created = await apiSend<CreatedPAT>("/api/v1/me/pats", "POST", body);
               setPatOpen(false);
               patForm.resetFields();
               await load();
@@ -338,6 +356,9 @@ export default function UserSettingsPage() {
             rules={[{ required: true }]}
           >
             <Input />
+          </Form.Item>
+          <Form.Item label="过期时间（可选）" name="expiresAt">
+            <Input type="datetime-local" />
           </Form.Item>
         </Form>
       </Modal>
