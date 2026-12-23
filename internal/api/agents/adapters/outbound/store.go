@@ -209,7 +209,7 @@ UPDATE agents SET status=?, last_heartbeat_at=CURRENT_TIMESTAMP(3) WHERE id=?`, 
 	return err
 }
 
-func (s *Store) MarkOfflineStale(ctx context.Context, timeoutSec int) error {
+func (s *Store) markOfflineStale(ctx context.Context, timeoutSec int) error {
 	_, err := s.db.ExecContext(ctx, `
 UPDATE agents SET status='offline'
 WHERE status IN ('online','busy')

@@ -90,7 +90,7 @@ export default function NewWorkItemPage() {
         <Form.Item label="描述" name="description">
           <Input.TextArea
             rows={6}
-            placeholder="支持纯文本；可用 #编号 关联其他工作项（不会自动改状态）"
+            placeholder="支持 Markdown 与 #编号（不会自动改状态）"
           />
         </Form.Item>
         <Form.Item label="状态" name="state">

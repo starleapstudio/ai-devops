@@ -15,4 +15,7 @@ var (
 	ListCommits  = gitrepo.ListCommits
 	ListTree     = gitrepo.ListTree
 	ReadBlob     = gitrepo.ReadBlob
+	GetCommit    = gitrepo.GetCommit
+	CommitDiff   = gitrepo.CommitDiff
+	GCAll        = gitrepo.GCAll
 )

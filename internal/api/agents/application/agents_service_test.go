@@ -232,3 +232,54 @@ func TestAgentsService_InjectSecretsAndRedactLogs(t *testing.T) {
 		t.Fatalf("redact: %q", got)
 	}
 }
+
+func TestAgentsService_HeartbeatAndPool(t *testing.T) {
+	svc := newTestService(50 * time.Millisecond)
+	a, _, err := svc.RegisterAgent(context.Background(), "reg_ok", "b", []string{"linux"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Heartbeat(context.Background(), a.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Heartbeat(context.Background(), a.ID, "busy"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.EnsureDefaultPool(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateRegToken(context.Background(), "demo", 99); err != domain.ErrNotFound && err != domain.ErrForbidden {
+		t.Fatal(err)
+	}
+}
+
+func TestAgentsService_ReclaimStale(t *testing.T) {
+	svc := newTestService(50 * time.Millisecond)
+	pipe, err := svc.Pipelines.CreatePipeline(context.Background(), 1, 9, "hello", "pipeline.yml", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := svc.Pipelines.CreateManualRun(context.Background(), 1, pipe.ID, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _, err := svc.RegisterAgent(context.Background(), "reg_ok", "b", []string{"linux"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, ok, err := svc.Pipelines.ClaimQueuedRun(context.Background(), a.ID, []string{"linux"})
+	if err != nil || !ok || claimed != run.ID {
+		t.Fatal(err, ok, claimed)
+	}
+	n, err := svc.ReclaimStale(context.Background(), 90)
+	if err != nil || n != 1 {
+		t.Fatal(err, n)
+	}
+	got, err := svc.Pipelines.GetRun(context.Background(), 1, run.ID)
+	if err != nil || got.Status != "queued" {
+		t.Fatal(err, got)
+	}
+	if _, err := svc.ReclaimStale(context.Background(), 0); err != nil {
+		t.Fatal(err)
+	}
+}

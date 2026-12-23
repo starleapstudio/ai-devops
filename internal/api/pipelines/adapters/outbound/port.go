@@ -51,6 +51,34 @@ func (s *Store) CreateManualRun(ctx context.Context, projectID, pipelineID int64
 	return toPortRun(res.Run), nil
 }
 
+// CancelRun implements the port.
+func (s *Store) CancelRun(ctx context.Context, projectID, runID int64) (interfaces.Run, error) {
+	r, err := s.cancelRun(ctx, projectID, runID)
+	if err != nil {
+		return interfaces.Run{}, err
+	}
+	return toPortRun(r), nil
+}
+
+// Rerun implements the port.
+func (s *Store) Rerun(ctx context.Context, projectID, runID int64) (interfaces.Run, error) {
+	prev, err := s.getRun(ctx, projectID, runID)
+	if err != nil {
+		return interfaces.Run{}, err
+	}
+	return s.CreateTriggeredRun(ctx, projectID, prev.PipelineID, "manual", prev.Branch, prev.CommitSHA)
+}
+
+// ExpireArtifacts implements the port.
+func (s *Store) ExpireArtifacts(ctx context.Context, ttlDays int) (int, error) {
+	return s.expireArtifacts(ctx, ttlDays)
+}
+
+// RequeueRunsForStaleAgents implements the port.
+func (s *Store) RequeueRunsForStaleAgents(ctx context.Context, timeoutSec int) (int, error) {
+	return s.requeueRunsForStaleAgents(ctx, timeoutSec)
+}
+
 // CreateTriggeredRun implements the port.
 func (s *Store) CreateTriggeredRun(ctx context.Context, projectID, pipelineID int64, trigger, branch, commitSHA string) (interfaces.Run, error) {
 	res, err := s.createTriggeredRun(ctx, projectID, pipelineID, trigger, branch, commitSHA)

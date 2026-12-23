@@ -4,8 +4,8 @@
 **API 与系统旅程**由本目录的 PyTest 套件覆盖，作为独立 CI job `at` 运行。  
 **不含**浏览器 UI 端到端。
 
-当前套件只覆盖 `main` 已落地能力：认证、项目、Boards、Repos（HTTPS Git）、PR、管道、Agent、设置。  
-不依赖未合并的 SSH Git 传输；SSH 公钥只测 CRUD。
+当前套件覆盖：认证、项目、Boards、Repos（HTTPS Git）、PR、管道、Agent、设置，以及 v0.1 新增 API（提交详情/diff、树最近提交、提交 `#编号` 关联、迭代/版本 PATCH、取消/重跑、PAT 过期、PR 列表 `checkStatus`）。  
+不依赖 SSH Git 传输；SSH 公钥只测 CRUD。浏览器 UI 仍人工验收。
 
 ## 本地运行（推荐）
 

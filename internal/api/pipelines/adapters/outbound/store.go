@@ -542,6 +542,91 @@ UPDATE pipeline_steps SET status=?, exit_code=? WHERE run_id=? AND step_index=?`
 	return err
 }
 
+func (s *Store) cancelRun(ctx context.Context, projectID, runID int64) (Run, error) {
+	run, err := s.getRun(ctx, projectID, runID)
+	if err != nil {
+		return Run{}, err
+	}
+	if run.Status != "queued" && run.Status != "running" {
+		return Run{}, domain.ErrConflict
+	}
+	now := time.Now()
+	res, err := s.db.ExecContext(ctx, `
+UPDATE pipeline_runs SET status='canceled', finished_at=? WHERE id=? AND status IN ('queued','running')`, now, runID)
+	if err != nil {
+		return Run{}, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return Run{}, domain.ErrConflict
+	}
+	_, _ = s.db.ExecContext(ctx, `
+UPDATE pipeline_steps SET status='skipped' WHERE run_id=? AND status IN ('pending','running')`, runID)
+	return s.getRun(ctx, projectID, runID)
+}
+
+func (s *Store) expireArtifacts(ctx context.Context, ttlDays int) (int, error) {
+	if ttlDays <= 0 {
+		return 0, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, object_key FROM artifacts
+WHERE created_at < (UTC_TIMESTAMP(3) - INTERVAL ? DAY)`, ttlDays)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	type row struct {
+		id  int64
+		key string
+	}
+	var items []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.id, &r.key); err != nil {
+			return 0, err
+		}
+		items = append(items, r)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, it := range items {
+		abs := filepath.Join(s.artifactRoot, filepath.FromSlash(it.key))
+		_ = os.Remove(abs)
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM artifacts WHERE id=?`, it.id); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+func (s *Store) requeueRunsForStaleAgents(ctx context.Context, timeoutSec int) (int, error) {
+	if timeoutSec <= 0 {
+		timeoutSec = 90
+	}
+	res, err := s.db.ExecContext(ctx, `
+UPDATE pipeline_runs r
+JOIN agents a ON a.id = r.agent_id
+SET r.status='queued', r.agent_id=NULL, r.started_at=NULL
+WHERE r.status='running'
+  AND (a.last_heartbeat_at IS NULL OR a.last_heartbeat_at < (UTC_TIMESTAMP(3) - INTERVAL ? SECOND))`, timeoutSec)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		_, _ = s.db.ExecContext(ctx, `
+UPDATE pipeline_steps s
+JOIN pipeline_runs r ON r.id = s.run_id
+SET s.status='pending', s.exit_code=NULL
+WHERE r.status='queued' AND s.status IN ('running','failed')`)
+	}
+	return int(n), nil
+}
+
 func (s *Store) completeRun(ctx context.Context, runID int64, status string) error {
 	if status != "succeeded" && status != "failed" && status != "canceled" {
 		status = "failed"

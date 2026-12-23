@@ -134,6 +134,36 @@ func (h *Handlers) Commits(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"ref": ref, "items": items})
 }
 
+func (h *Handlers) commitSHA(r *http.Request) string { return chi.URLParam(r, "sha") }
+
+func (h *Handlers) GetCommit(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
+		return
+	}
+	info, err := h.Svc.GetCommit(r.Context(), h.key(r), uid, chi.URLParam(r, "repo"), h.commitSHA(r))
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, info)
+}
+
+func (h *Handlers) CommitDiff(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
+		return
+	}
+	diff, info, err := h.Svc.CommitDiff(r.Context(), h.key(r), uid, chi.URLParam(r, "repo"), h.commitSHA(r))
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"sha": info.SHA, "diff": diff})
+}
+
 func (h *Handlers) Branches(w http.ResponseWriter, r *http.Request) {
 	uid, ok := h.userID(r)
 	if !ok {
@@ -157,6 +187,8 @@ func (h *Handlers) Routes(r chi.Router, mw *auth.Middleware) {
 		pr.Get("/projects/{key}/repos/{repo}/tree", h.Tree)
 		pr.Get("/projects/{key}/repos/{repo}/blob", h.Blob)
 		pr.Get("/projects/{key}/repos/{repo}/commits", h.Commits)
+		pr.Get("/projects/{key}/repos/{repo}/commits/{sha}", h.GetCommit)
+		pr.Get("/projects/{key}/repos/{repo}/commits/{sha}/diff", h.CommitDiff)
 		pr.Get("/projects/{key}/repos/{repo}/branches", h.Branches)
 		pr.Get("/projects/{key}/repo-permissions", h.ListAllRepoPermissions)
 		pr.Get("/projects/{key}/repos/{repo}/permissions", h.ListRepoPermissions)

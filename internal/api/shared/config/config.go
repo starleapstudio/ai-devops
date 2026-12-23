@@ -19,6 +19,9 @@ type Config struct {
 	SecretsKey             string
 	ArtifactTTLDays        int
 	AgentHeartbeatTimeoutS int
+	MaintenanceIntervalS   int
+	GitGCIntervalHours     int
+	ArtifactCleanupEveryS  int
 	SSHAddr                string
 	SSHHostKeyPath         string
 	SSHPublicHost          string
@@ -38,6 +41,9 @@ func Load() Config {
 		SecretsKey:             getenv("SECRETS_KEY", "dev-only-secrets-key-change-me"),
 		ArtifactTTLDays:        getenvInt("ARTIFACT_TTL_DAYS", 14),
 		AgentHeartbeatTimeoutS: getenvInt("AGENT_HEARTBEAT_TIMEOUT_SEC", 90),
+		MaintenanceIntervalS:   getenvInt("MAINTENANCE_INTERVAL_SEC", 30),
+		GitGCIntervalHours:     getenvInt("GIT_GC_INTERVAL_HOURS", 24),
+		ArtifactCleanupEveryS:  getenvInt("ARTIFACT_CLEANUP_INTERVAL_SEC", 3600),
 		SSHAddr:                getenv("SSH_ADDR", ":2222"),
 		SSHHostKeyPath:         getenv("SSH_HOST_KEY_PATH", ""),
 		SSHPublicHost:          getenv("SSH_PUBLIC_HOST", ""),

@@ -171,6 +171,44 @@ func (h *Handlers) GetRunLogs(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"step": step, "content": text})
 }
 
+func (h *Handlers) CancelRun(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
+		return
+	}
+	runID, err := strconv.ParseInt(chi.URLParam(r, "runId"), 10, 64)
+	if err != nil {
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
+		return
+	}
+	run, err := h.Svc.CancelRun(r.Context(), h.key(r), uid, runID)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, toRunView(run))
+}
+
+func (h *Handlers) Rerun(w http.ResponseWriter, r *http.Request) {
+	uid, ok := h.userID(r)
+	if !ok {
+		httpx.WriteErr(w, domain.ErrUnauthorized)
+		return
+	}
+	runID, err := strconv.ParseInt(chi.URLParam(r, "runId"), 10, 64)
+	if err != nil {
+		httpx.WriteErr(w, domain.ErrInvalidInput.Wrap(err))
+		return
+	}
+	run, err := h.Svc.Rerun(r.Context(), h.key(r), uid, runID)
+	if err != nil {
+		httpx.WriteErr(w, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, toRunView(run))
+}
+
 func (h *Handlers) DownloadArtifact(w http.ResponseWriter, r *http.Request) {
 	uid, ok := h.userID(r)
 	if !ok {
@@ -207,6 +245,8 @@ func (h *Handlers) Routes(r chi.Router, mw *auth.Middleware) {
 		pr.Get("/projects/{key}/pipelines/runs", h.ListRuns)
 		pr.Get("/projects/{key}/pipelines/runs/{runId}", h.GetRun)
 		pr.Get("/projects/{key}/pipelines/runs/{runId}/logs", h.GetRunLogs)
+		pr.Post("/projects/{key}/pipelines/runs/{runId}/cancel", h.CancelRun)
+		pr.Post("/projects/{key}/pipelines/runs/{runId}/rerun", h.Rerun)
 		pr.Get("/projects/{key}/pipelines/{id}", h.GetPipeline)
 		pr.Post("/projects/{key}/pipelines/{id}/runs", h.CreateRun)
 		pr.Get("/projects/{key}/artifacts/{id}/download", h.DownloadArtifact)

@@ -1,7 +1,10 @@
 "use client";
 
+import { CodeHighlight } from "@/components/CodeHighlight";
+import { useProjectRole } from "@/hooks/useProjectRole";
 import { ApiError, apiGet, apiSend } from "@/lib/api/client";
-import { App, Button, Descriptions, Input, Space, Typography } from "antd";
+import { READER_HINT } from "@/lib/format";
+import { App, Button, Descriptions, Input, Space, Tooltip, Typography } from "antd";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -24,6 +27,7 @@ export default function PipelineDefPage() {
   const [pipe, setPipe] = useState<Pipeline | null>(null);
   const [branch, setBranch] = useState("");
   const [running, setRunning] = useState(false);
+  const { writable } = useProjectRole(projectKey);
 
   const load = useCallback(async () => {
     try {
@@ -76,23 +80,23 @@ export default function PipelineDefPage() {
           onChange={(e) => setBranch(e.target.value)}
           placeholder="分支"
         />
-        <Button type="primary" loading={running} onClick={() => void trigger()}>
-          手动运行
-        </Button>
+        <Tooltip title={writable ? undefined : READER_HINT}>
+          <Button
+            type="primary"
+            loading={running}
+            disabled={!writable}
+            onClick={() => void trigger()}
+          >
+            手动运行
+          </Button>
+        </Tooltip>
       </Space>
       <Typography.Title level={5}>YAML 预览</Typography.Title>
-      <pre
-        style={{
-          background: "#1e1e1e",
-          color: "#d4d4d4",
-          padding: 12,
-          borderRadius: 6,
-          overflow: "auto",
-          maxHeight: 420,
-        }}
-      >
-        {pipe?.yamlPreview || "# 仓库中无 pipeline.yml 时使用内置 hello 示例"}
-      </pre>
+      <CodeHighlight
+        code={pipe?.yamlPreview || "# 仓库中无 pipeline.yml 时使用内置 hello 示例"}
+        language="yaml"
+        maxHeight={420}
+      />
     </div>
   );
 }

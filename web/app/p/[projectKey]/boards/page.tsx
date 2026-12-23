@@ -106,9 +106,13 @@ export default function BoardsPage() {
         <Typography.Title level={3} style={{ margin: 0 }}>
           工作项
         </Typography.Title>
-        <Link href={`/p/${projectKey}/boards/new`}>
-          <Button type="primary">新建工作项</Button>
-        </Link>
+        <Space>
+          <Link href={`/p/${projectKey}/boards/iterations`}>迭代</Link>
+          <Link href={`/p/${projectKey}/boards/versions`}>版本</Link>
+          <Link href={`/p/${projectKey}/boards/new`}>
+            <Button type="primary">新建工作项</Button>
+          </Link>
+        </Space>
       </Space>
       <Form layout="inline" style={{ marginBottom: 16 }}>
         <Form.Item label="类型">

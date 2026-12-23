@@ -28,8 +28,10 @@ type workItemView struct {
 }
 
 type iterationView struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
+	ID        int64   `json:"id"`
+	Name      string  `json:"name"`
+	StartDate *string `json:"startDate,omitempty"`
+	EndDate   *string `json:"endDate,omitempty"`
 }
 
 type versionView struct {
@@ -59,7 +61,7 @@ func toWorkItemViews(items []domainboards.WorkItem) []workItemView {
 func toIterationViews(items []interfaces.Iteration) []iterationView {
 	out := make([]iterationView, 0, len(items))
 	for _, it := range items {
-		out = append(out, iterationView{ID: it.ID, Name: it.Name})
+		out = append(out, iterationView{ID: it.ID, Name: it.Name, StartDate: it.StartDate, EndDate: it.EndDate})
 	}
 	return out
 }

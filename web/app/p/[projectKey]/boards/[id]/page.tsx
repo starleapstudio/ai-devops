@@ -1,6 +1,6 @@
 "use client";
 
-import { HashText } from "@/components/HashText";
+import { MarkdownText } from "@/components/MarkdownText";
 import { ApiError, apiGet, apiSend } from "@/lib/api/client";
 import {
   Alert,
@@ -37,7 +37,41 @@ type LinkItem = {
   linkType: string;
   targetId: string;
   title?: string;
+  repoName?: string;
+  repoId?: number;
 };
+
+function linkHref(projectKey: string, item: LinkItem): string | null {
+  if (item.linkType === "work_item") {
+    return `/p/${projectKey}/boards/${item.targetId}`;
+  }
+  if (item.linkType === "pull_request" && item.repoName) {
+    return `/p/${projectKey}/repos/${item.repoName}/pulls/${item.targetId}`;
+  }
+  if (item.linkType === "commit" && item.repoName) {
+    return `/p/${projectKey}/repos/${item.repoName}/commits/${item.targetId}`;
+  }
+  if (item.linkType === "pipeline_run") {
+    return `/p/${projectKey}/pipelines/runs/${item.targetId}`;
+  }
+  return null;
+}
+
+function linkLabel(item: LinkItem): string {
+  if (item.linkType === "work_item") {
+    return `#${item.targetId} ${item.title || ""}`.trim();
+  }
+  if (item.linkType === "pull_request") {
+    return `PR !${item.targetId}${item.repoName ? ` · ${item.repoName}` : ""}`;
+  }
+  if (item.linkType === "commit") {
+    return `提交 ${item.targetId.slice(0, 7)}${item.repoName ? ` · ${item.repoName}` : ""}`;
+  }
+  if (item.linkType === "pipeline_run") {
+    return `运行 #${item.targetId}`;
+  }
+  return `${item.linkType}: ${item.targetId}`;
+}
 
 type Iteration = { id: number; name: string };
 type Version = { id: number; name: string };
@@ -139,7 +173,7 @@ export default function WorkItemDetailPage() {
               }}
             >
               {wi?.description ? (
-                <HashText text={wi.description} projectKey={projectKey} />
+                <MarkdownText text={wi.description} projectKey={projectKey} />
               ) : (
                 <Typography.Text type="secondary">暂无描述</Typography.Text>
               )}
@@ -150,7 +184,7 @@ export default function WorkItemDetailPage() {
             <Form.Item label="描述" name="description">
               <Input.TextArea
                 rows={6}
-                placeholder="可用 #编号 关联其他工作项（不会自动改状态）"
+                placeholder="支持 Markdown 与 #编号（不会自动改状态）"
               />
             </Form.Item>
             <Form.Item label="类型" name="type">
@@ -217,55 +251,19 @@ export default function WorkItemDetailPage() {
               size="small"
               locale={{ emptyText: "暂无关联（描述中的 #编号 保存后会出现）" }}
               dataSource={links}
-              renderItem={(item) => (
-                <List.Item>
-                  {item.linkType === "work_item" ? (
-                    <Link href={`/p/${projectKey}/boards/${item.targetId}`}>
-                      #{item.targetId} {item.title || ""}
-                    </Link>
-                  ) : (
-                    <Typography.Text>
-                      {item.linkType}: {item.targetId}
-                    </Typography.Text>
-                  )}
-                </List.Item>
-              )}
+              renderItem={(item) => {
+                const href = linkHref(projectKey, item);
+                const label = linkLabel(item);
+                return (
+                  <List.Item>
+                    {href ? <Link href={href}>{label}</Link> : <Typography.Text>{label}</Typography.Text>}
+                  </List.Item>
+                );
+              }}
             />
             <Space style={{ marginTop: 16 }} wrap>
-              <Button
-                onClick={async () => {
-                  const name = window.prompt("迭代名称");
-                  if (!name) return;
-                  try {
-                    await apiSend(`/api/v1/projects/${projectKey}/iterations`, "POST", {
-                      name,
-                    });
-                    message.success("迭代已创建");
-                    await load();
-                  } catch (e) {
-                    message.error(e instanceof ApiError ? e.message : "创建失败");
-                  }
-                }}
-              >
-                新建迭代
-              </Button>
-              <Button
-                onClick={async () => {
-                  const name = window.prompt("版本名称（如 v1.0.0）");
-                  if (!name) return;
-                  try {
-                    await apiSend(`/api/v1/projects/${projectKey}/versions`, "POST", {
-                      name,
-                    });
-                    message.success("版本已创建");
-                    await load();
-                  } catch (e) {
-                    message.error(e instanceof ApiError ? e.message : "创建失败");
-                  }
-                }}
-              >
-                新建版本
-              </Button>
+              <Link href={`/p/${projectKey}/boards/iterations`}>管理迭代</Link>
+              <Link href={`/p/${projectKey}/boards/versions`}>管理版本</Link>
             </Space>
           </Col>
         </Row>

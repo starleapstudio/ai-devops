@@ -26,6 +26,11 @@ func IsTerminalRunStatus(status string) bool {
 	return status == "succeeded" || status == "failed" || status == "canceled"
 }
 
+// CanCancelRun reports whether a run can still be canceled by a user.
+func CanCancelRun(status string) bool {
+	return status == "queued" || status == "running"
+}
+
 func IsTerminalStepStatus(status string) bool {
 	return status == "succeeded" || status == "failed" || status == "skipped"
 }

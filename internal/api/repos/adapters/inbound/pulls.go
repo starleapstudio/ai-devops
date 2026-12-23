@@ -47,6 +47,7 @@ type pullView struct {
 	AssigneeIDs    []int64   `json:"assigneeIds"`
 	CreatedAt      time.Time `json:"createdAt"`
 	UpdatedAt      time.Time `json:"updatedAt"`
+	CheckStatus    string    `json:"checkStatus,omitempty"`
 }
 
 type reviewView struct {
@@ -111,7 +112,11 @@ func (h *Handlers) ListPulls(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteErr(w, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"items": toPullViews(items), "filter": filter})
+	views := toPullViews(items)
+	for i, p := range items {
+		views[i].CheckStatus = h.Svc.PullCheckSummary(r.Context(), h.key(r), uid, h.repoName(r), p.Number)
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"items": views, "filter": filter})
 }
 
 func (h *Handlers) CreatePull(w http.ResponseWriter, r *http.Request) {

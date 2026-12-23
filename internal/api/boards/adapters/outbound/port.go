@@ -57,7 +57,7 @@ func (s *Store) ListLinks(ctx context.Context, workItemID int64) ([]interfaces.W
 	for _, l := range links {
 		out = append(out, interfaces.WorkItemLink{
 			ID: l.ID, WorkItemID: l.WorkItemID, LinkType: l.LinkType, TargetID: l.TargetID,
-			TargetWorkItemID: parseID(l.TargetID), Title: l.Title,
+			TargetWorkItemID: parseID(l.TargetID), Title: l.Title, RepoID: l.RepoID, RepoName: l.RepoName,
 		})
 	}
 	return out, nil
@@ -85,7 +85,7 @@ func (s *Store) ListIterations(ctx context.Context, projectID int64) ([]interfac
 	}
 	out := make([]interfaces.Iteration, 0, len(list))
 	for _, it := range list {
-		out = append(out, interfaces.Iteration{ID: it.ID, Name: it.Name})
+		out = append(out, interfaces.Iteration{ID: it.ID, Name: it.Name, StartDate: it.StartDate, EndDate: it.EndDate})
 	}
 	return out, nil
 }
@@ -96,7 +96,25 @@ func (s *Store) CreateIteration(ctx context.Context, projectID int64, name strin
 	if err != nil {
 		return interfaces.Iteration{}, err
 	}
-	return interfaces.Iteration{ID: it.ID, Name: it.Name}, nil
+	return interfaces.Iteration{ID: it.ID, Name: it.Name, StartDate: it.StartDate, EndDate: it.EndDate}, nil
+}
+
+// UpdateIteration implements the port.
+func (s *Store) UpdateIteration(ctx context.Context, projectID, id int64, name *string, start, end *string) (interfaces.Iteration, error) {
+	it, err := s.updateIteration(ctx, projectID, id, name, start, end)
+	if err != nil {
+		return interfaces.Iteration{}, err
+	}
+	return interfaces.Iteration{ID: it.ID, Name: it.Name, StartDate: it.StartDate, EndDate: it.EndDate}, nil
+}
+
+// UpdateVersion implements the port.
+func (s *Store) UpdateVersion(ctx context.Context, projectID, id int64, name string) (interfaces.Version, error) {
+	v, err := s.updateVersion(ctx, projectID, id, name)
+	if err != nil {
+		return interfaces.Version{}, err
+	}
+	return interfaces.Version{ID: v.ID, Name: v.Name}, nil
 }
 
 // ListVersions implements the port.

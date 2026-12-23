@@ -59,10 +59,36 @@ func TestRepoPermissionOverride(t *testing.T) {
 		t.Fatal(err, all)
 	}
 	_ = repo
+	listed, err := svc.ListPermissions(context.Background(), "demo", "app", 1)
+	if err != nil || len(listed) < 1 {
+		t.Fatal(err, listed)
+	}
 	if err := svc.DeletePermission(context.Background(), "demo", "app", 1, 2); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.RequireRepoAccess(context.Background(), "demo", "app", 2, true); err != nil {
 		t.Fatal("restored inherit", err)
+	}
+
+	if _, err := svc.ListPermissions(context.Background(), "demo", "missing", 1); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+	if err := svc.SetPermission(context.Background(), "demo", "app", 2, 3, "read"); err != domain.ErrForbidden {
+		t.Fatal(err)
+	}
+	if err := svc.SetPermission(context.Background(), "demo", "app", 1, 2, "nope"); err == nil {
+		t.Fatal("expected invalid level")
+	}
+	if err := svc.SetPermission(context.Background(), "demo", "app", 1, 99, "read"); err != domain.ErrNotFound {
+		t.Fatal(err)
+	}
+	if err := svc.DeletePermission(context.Background(), "demo", "app", 2, 3); err != domain.ErrForbidden {
+		t.Fatal(err)
+	}
+	if err := svc.SetPermissionByUsername(context.Background(), "demo", "app", 1, "  ", "read"); err != domain.ErrInvalidInput {
+		t.Fatal(err)
+	}
+	if err := svc.SetPermissionByUsername(context.Background(), "demo", "app", 1, "ghost", "read"); err != domain.ErrNotFound {
+		t.Fatal(err)
 	}
 }

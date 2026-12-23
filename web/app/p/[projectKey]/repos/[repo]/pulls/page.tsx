@@ -1,7 +1,9 @@
 "use client";
 
+import { useProjectRole } from "@/hooks/useProjectRole";
 import { ApiError, apiGet } from "@/lib/api/client";
-import { App, Button, Empty, Space, Table, Tabs, Tag, Typography } from "antd";
+import { READER_HINT } from "@/lib/format";
+import { App, Button, Empty, Space, Table, Tabs, Tag, Tooltip, Typography } from "antd";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -14,6 +16,14 @@ type Pull = {
   authorName: string;
   status: string;
   updatedAt: string;
+  checkStatus?: string;
+};
+
+const checkColor: Record<string, string> = {
+  failed: "#ff4d4f",
+  running: "#1677ff",
+  succeeded: "#52c41a",
+  none: "#d9d9d9",
 };
 
 const FILTERS: { key: string; label: string }[] = [
@@ -36,6 +46,7 @@ export default function PullsPage() {
   const router = useRouter();
   const { message } = App.useApp();
   const filter = search.get("filter") || "active";
+  const { writable } = useProjectRole(projectKey);
 
   const [items, setItems] = useState<Pull[]>([]);
   const [loading, setLoading] = useState(true);
@@ -100,6 +111,26 @@ export default function PullsPage() {
           render: (s: string) => <Tag color={statusColor[s] || "default"}>{s}</Tag>,
         },
         {
+          title: "检查",
+          dataIndex: "checkStatus",
+          width: 80,
+          render: (s?: string) => {
+            const st = s || "none";
+            return (
+              <span
+                title={st}
+                style={{
+                  display: "inline-block",
+                  width: 10,
+                  height: 10,
+                  borderRadius: "50%",
+                  background: checkColor[st] || checkColor.none,
+                }}
+              />
+            );
+          },
+        },
+        {
           title: "更新时间",
           dataIndex: "updatedAt",
           width: 180,
@@ -117,9 +148,15 @@ export default function PullsPage() {
         <Typography.Title level={3} style={{ margin: 0 }}>
           {repo} / 拉取请求
         </Typography.Title>
-        <Link href={`/p/${projectKey}/repos/${repo}/pulls/new`}>
-          <Button type="primary">新建拉取请求</Button>
-        </Link>
+        <Tooltip title={writable ? undefined : READER_HINT}>
+          <Button
+            type="primary"
+            disabled={!writable}
+            onClick={() => router.push(`/p/${projectKey}/repos/${repo}/pulls/new`)}
+          >
+            新建拉取请求
+          </Button>
+        </Tooltip>
       </Space>
       <Tabs
         activeKey={filter}

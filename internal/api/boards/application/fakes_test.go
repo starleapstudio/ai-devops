@@ -77,9 +77,19 @@ func (f *fakeBoards) ListIterations(_ context.Context, projectID int64) ([]inter
 func (f *fakeBoards) CreateIteration(_ context.Context, projectID int64, name string) (interfaces.Iteration, error) {
 	return interfaces.Iteration{ID: 1, Name: name}, nil
 }
+func (f *fakeBoards) UpdateIteration(_ context.Context, projectID, id int64, name *string, start, end *string) (interfaces.Iteration, error) {
+	it := interfaces.Iteration{ID: id, Name: "Sprint", StartDate: start, EndDate: end}
+	if name != nil {
+		it.Name = *name
+	}
+	return it, nil
+}
 func (f *fakeBoards) ListVersions(_ context.Context, projectID int64) ([]interfaces.Version, error) {
 	return []interfaces.Version{}, nil
 }
 func (f *fakeBoards) CreateVersion(_ context.Context, projectID int64, name string) (interfaces.Version, error) {
 	return interfaces.Version{ID: 1, Name: name}, nil
+}
+func (f *fakeBoards) UpdateVersion(_ context.Context, projectID, id int64, name string) (interfaces.Version, error) {
+	return interfaces.Version{ID: id, Name: name}, nil
 }
