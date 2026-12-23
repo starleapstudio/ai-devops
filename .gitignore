@@ -18,7 +18,11 @@ yarn-error.log*
 .env
 .env.local
 deploy/compose/.env
+deploy/server/.env
 *.pem
+
+# Server data (git bare 仓库 / 构建产物 / MySQL)
+deploy/server/data/
 
 # Data (local)
 /data/

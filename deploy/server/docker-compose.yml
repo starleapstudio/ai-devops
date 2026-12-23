@@ -1,7 +1,9 @@
 # AI DevOps — 生产部署栈（Docker Hub 公共镜像 + Caddy 8181 入口）
-# 服务器上：IMAGE_TAG=<tag> docker-compose up -d
+# 服务器上：IMAGE_TAG=<tag> docker-compose up -d；或把 IMAGE_TAG 写入 .env 固定版本，
 # 公共镜像任何人可拉取。分支/PR 用 <branch>-<sha7> 或 sha7；latest 仅 release。
 # docker pull xmcy0011/ai-devops-api:<branch>-<sha7>
+# Git 裸仓库与构建产物 bind mount 到 ./data/（宿主机可直接查看/备份）：
+#   ./data/git/{projectKey}/{repo}.git · ./data/artifacts/
 name: ai-devops
 
 services:
@@ -47,8 +49,8 @@ services:
       SSH_PUBLIC_HOST: ${SSH_PUBLIC_HOST:-42.192.59.71}
       SSH_PUBLIC_PORT: ${SSH_PORT:-2222}
     volumes:
-      - git_data:/data/git
-      - artifact_data:/data/artifacts
+      - ./data/git:/data/git
+      - ./data/artifacts:/data/artifacts
     expose:
       - "8080"
     ports:
@@ -85,7 +87,5 @@ services:
 
 volumes:
   maria_data:
-  git_data:
-  artifact_data:
   caddy_data:
   caddy_config:
